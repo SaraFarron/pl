@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Service{% endblock %}</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/vendor/htmx.min.js" defer></script>
+    <script src="/static/vendor/alpine.min.js" defer></script>
+    <script src="/static/vendor/chart.umd.min.js" defer></script> <!-- module:finance -->
+  </head>
+  <body hx-boost="true" class="bg-base-200 text-base-content antialiased">
+    <div id="auth-nav" hx-get="/partials/auth/nav" hx-trigger="load" hx-swap="outerHTML"></div> <!-- module:auth -->
+    {% block content %}{% endblock %}
+  </body>
+</html>

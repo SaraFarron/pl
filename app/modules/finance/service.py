@@ -1,0 +1,181 @@
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.modules.auth.models import User
+from app.modules.finance import analytics, fx
+from app.modules.finance.models import FinanceSettings, Transaction
+
+DEFAULT_CURRENCY = "EUR"
+KINDS = ("income", "expense")
+MAX_CATEGORY_LENGTH = 64
+MAX_AMOUNT = Decimal("999999999999.99")
+SUGGESTION_LIMIT = 8
+RECENT_LIMIT = 10
+CENT = Decimal("0.01")
+
+
+class FinanceError(Exception):
+    """Input that cannot be saved. The message is safe to show."""
+
+
+def today() -> date:
+    return datetime.now(UTC).date()
+
+
+def normalize_category(raw: str) -> str:
+    return " ".join(raw.split()).lower()
+
+
+def parse_amount(raw: str) -> Decimal:
+    try:
+        amount = Decimal(raw.strip())
+    except InvalidOperation:
+        raise FinanceError("Enter an amount, for example 12.50.") from None
+    if not amount.is_finite() or amount <= 0:
+        raise FinanceError("Enter an amount greater than zero.")
+    if amount != amount.quantize(CENT):
+        raise FinanceError("Use at most two decimal places.")
+    if amount > MAX_AMOUNT:
+        raise FinanceError("That amount is too large.")
+    return amount
+
+
+def parse_day(raw: str) -> date:
+    try:
+        day = date.fromisoformat(raw)
+    except ValueError:
+        raise FinanceError("Enter a valid date.") from None
+    if day > today():
+        raise FinanceError("The date cannot be in the future.")
+    return day
+
+
+def validate_currency(currency: str) -> str:
+    if currency not in fx.CURRENCIES:
+        raise FinanceError("Choose a currency from the list.")
+    return currency
+
+
+def _convert(amount: Decimal, rate: Decimal) -> Decimal:
+    return (amount * rate).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def get_default_currency(db: Session, user: User) -> str:
+    row = db.get(FinanceSettings, user.id)
+    return row.default_currency if row is not None else DEFAULT_CURRENCY
+
+
+def set_default_currency(db: Session, user: User, raw_currency: str) -> None:
+    currency = validate_currency(raw_currency)
+    if currency == get_default_currency(db, user):
+        return
+    rows = list(db.scalars(select(Transaction).where(Transaction.user_id == user.id)))
+    # Fetch every rate before changing a row, so a failed fetch changes nothing.
+    try:
+        rates = [fx.get_rate(row.occurred_on, row.currency, currency) for row in rows]
+    except fx.FxError as exc:
+        raise FinanceError(str(exc)) from exc
+    for row, rate in zip(rows, rates, strict=True):
+        row.rate = rate
+        row.amount_default = _convert(row.amount, rate)
+    row_settings = db.get(FinanceSettings, user.id)
+    if row_settings is None:
+        db.add(FinanceSettings(user_id=user.id, default_currency=currency))
+    else:
+        row_settings.default_currency = currency
+    db.commit()
+
+
+def add_transaction(
+    db: Session,
+    user: User,
+    *,
+    kind: str,
+    amount: Decimal,
+    currency: str,
+    occurred_on: date,
+    category: str,
+) -> Transaction:
+    if kind not in KINDS:
+        raise FinanceError("Choose income or expense.")
+    name = normalize_category(category)
+    if not name:
+        raise FinanceError("Enter a category.")
+    if len(name) > MAX_CATEGORY_LENGTH:
+        raise FinanceError(f"Keep the category under {MAX_CATEGORY_LENGTH} characters.")
+    currency = validate_currency(currency)
+    try:
+        rate = fx.get_rate(occurred_on, currency, get_default_currency(db, user))
+    except fx.FxError as exc:
+        raise FinanceError(str(exc)) from exc
+    transaction = Transaction(
+        user_id=user.id,
+        kind=kind,
+        occurred_on=occurred_on,
+        amount=amount,
+        currency=currency,
+        rate=rate,
+        amount_default=_convert(amount, rate),
+        category=name,
+    )
+    db.add(transaction)
+    db.commit()
+    db.refresh(transaction)
+    return transaction
+
+
+def suggest_categories(db: Session, user: User, kind: str, typed: str) -> list[str]:
+    """The user's own categories of this kind that start with what was typed.
+
+    The most used come first. An empty prefix returns the most used categories.
+    """
+    prefix = normalize_category(typed)
+    query = select(Transaction.category).where(
+        Transaction.user_id == user.id, Transaction.kind == kind
+    )
+    if prefix:
+        query = query.where(Transaction.category.startswith(prefix, autoescape=True))
+    query = (
+        query.group_by(Transaction.category)
+        .order_by(func.count().desc(), Transaction.category)
+        .limit(SUGGESTION_LIMIT)
+    )
+    return list(db.scalars(query))
+
+
+def list_entries(db: Session, user: User) -> list[analytics.Entry]:
+    rows = db.execute(
+        select(
+            Transaction.occurred_on,
+            Transaction.kind,
+            Transaction.category,
+            Transaction.amount_default,
+        ).where(Transaction.user_id == user.id)
+    )
+    return [analytics.Entry(*row) for row in rows]
+
+
+def recent_transactions(db: Session, user: User) -> list[Transaction]:
+    query = (
+        select(Transaction)
+        .where(Transaction.user_id == user.id)
+        .order_by(Transaction.occurred_on.desc(), Transaction.id.desc())
+        .limit(RECENT_LIMIT)
+    )
+    return list(db.scalars(query))
+
+
+def delete_transaction(db: Session, user: User, transaction_id: int) -> bool:
+    transaction = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id, Transaction.user_id == user.id
+        )
+    )
+    if transaction is None:
+        return False
+    db.delete(transaction)
+    db.commit()
+    return True

@@ -1,0 +1,16 @@
+<form method="post" action="/sign-up" hx-post="/sign-up" hx-target="this" hx-swap="outerHTML" hx-boost="false" class="space-y-4">
+  {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+  <label class="fieldset w-full">
+    <span class="label">Name (optional)</span>
+    <input type="text" name="name" value="{{ values.name }}" autocomplete="name" class="input w-full">
+  </label>
+  <label class="fieldset w-full">
+    <span class="label">Email</span>
+    <input type="email" name="email" value="{{ values.email }}" required autocomplete="email" class="input w-full">
+  </label>
+  <label class="fieldset w-full">
+    <span class="label">Password (at least 8 characters)</span>
+    <input type="password" name="password" required minlength="8" autocomplete="new-password" class="input w-full">
+  </label>
+  <button type="submit" class="btn btn-primary w-full">Sign up</button>
+</form>

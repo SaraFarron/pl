@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<main class="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
+  {% include "finance/partials/nav.html" %}
+
+  <form method="get" action="/" class="flex flex-wrap items-end gap-3">
+    <label class="fieldset">
+      <span class="label">From</span>
+      <input type="month" name="from" value="{{ start }}" class="input">
+    </label>
+    <label class="fieldset">
+      <span class="label">To</span>
+      <input type="month" name="to" value="{{ end }}" class="input">
+    </label>
+    <button type="submit" class="btn btn-primary">Show</button>
+  </form>
+
+  <div class="flex flex-wrap gap-2">
+    {% for label, first, last in presets %}
+    <a href="/?from={{ first }}&amp;to={{ last }}" class="btn btn-sm {% if first == start and last == end %}btn-active{% endif %}">{{ label }}</a>
+    {% endfor %}
+  </div>
+
+  <div class="stats stats-vertical w-full shadow md:stats-horizontal">
+    <div class="stat">
+      <div class="stat-title">Income</div>
+      <div class="stat-value text-2xl">{{ d.income|money }}</div>
+      <div class="stat-desc">{{ currency }}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-title">Expenses</div>
+      <div class="stat-value text-2xl">{{ d.expenses|money }}</div>
+      <div class="stat-desc">{{ currency }}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-title">Profit</div>
+      <div class="stat-value text-2xl">{{ d.profit|money }}</div>
+      <div class="stat-desc">{{ currency }}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-title">Savings rate</div>
+      <div class="stat-value text-2xl">{{ d.margin|pct }}</div>
+      <div class="stat-desc">profit / income</div>
+    </div>
+  </div>
+
+  {% if d.has_activity %}
+  <div class="grid gap-6 md:grid-cols-2">
+    <section class="card bg-base-100 shadow md:col-span-2">
+      <div class="card-body">
+        <h2 class="card-title">Income, expenses and profit by month</h2>
+        <div class="h-80"><canvas id="chart-monthly" role="img" aria-label="Income, expenses and profit by month"></canvas></div>
+      </div>
+    </section>
+    <section class="card bg-base-100 shadow">
+      <div class="card-body">
+        <h2 class="card-title">Expenses by category</h2>
+        <div class="h-72"><canvas id="chart-categories" role="img" aria-label="Expenses by category"></canvas></div>
+      </div>
+    </section>
+    <section class="card bg-base-100 shadow">
+      <div class="card-body">
+        <h2 class="card-title">Cumulative profit</h2>
+        <div class="h-72"><canvas id="chart-cumulative" role="img" aria-label="Cumulative profit by month"></canvas></div>
+      </div>
+    </section>
+    <section class="card bg-base-100 shadow">
+      <div class="card-body">
+        <h2 class="card-title">Savings rate by month</h2>
+        <div class="h-72"><canvas id="chart-margin" role="img" aria-label="Savings rate by month, percent"></canvas></div>
+      </div>
+    </section>
+    <section class="card bg-base-100 shadow">
+      <div class="card-body">
+        <h2 class="card-title">Income change on last year</h2>
+        <div class="h-72"><canvas id="chart-yoy" role="img" aria-label="Income change against the same month last year, percent"></canvas></div>
+      </div>
+    </section>
+  </div>
+  {% else %}
+  <div role="status" class="alert">No income or expenses in this period. <a href="/add" class="link">Add an entry</a>.</div>
+  {% endif %}
+
+  <details class="collapse collapse-arrow bg-base-100 shadow">
+    <summary class="collapse-title font-medium">Table view</summary>
+    <div class="collapse-content space-y-6 overflow-x-auto">
+      <table class="table table-sm tabular-nums">
+        <thead>
+          <tr>
+            <th>Month</th><th>Income</th><th>Expenses</th><th>Profit</th><th>Savings rate</th><th>Cumulative profit</th><th>Income vs last year</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in d.months %}
+          <tr>
+            <td>{{ row.month.strftime('%b %Y') }}</td>
+            <td>{{ row.income|money }}</td>
+            <td>{{ row.expenses|money }}</td>
+            <td>{{ row.profit|money }}</td>
+            <td>{{ row.margin|pct }}</td>
+            <td>{{ row.cumulative_profit|money }}</td>
+            <td>{{ row.yoy_income|pct }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <table class="table table-sm tabular-nums">
+        <thead><tr><th>Category</th><th>Expenses ({{ currency }})</th></tr></thead>
+        <tbody>
+          {% for name, amount in d.categories %}
+          <tr><td>{{ name }}</td><td>{{ amount|money }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</main>
+
+{% if d.has_activity %}
+<script id="finance-chart-data" type="application/json">{{ chart_json|safe }}</script>
+<script>
+  (() => {
+    const draw = () => {
+      const p = JSON.parse(document.getElementById("finance-chart-data").textContent);
+      const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      // Categorical slots 1-6 and the neutral "Other" gray, from the dataviz palette.
+      const palette = dark
+        ? ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"]
+        : ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"];
+      const other = "#898781";
+      const surface = dark ? "#1a1a19" : "#fcfcfb";
+      const grid = dark ? "#2c2c2a" : "#e1e0d9";
+      Chart.defaults.color = dark ? "#c3c2b7" : "#52514e";
+      Chart.defaults.borderColor = grid;
+      Chart.defaults.font.family = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+      window.financeCharts?.forEach((chart) => chart.destroy());
+      const charts = [];
+      const base = { responsive: true, maintainAspectRatio: false };
+      const cartesian = (yTitle, yOptions = {}) => ({
+        ...base,
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { grid: { display: false } },
+          y: { grid: { color: grid }, title: { display: true, text: yTitle }, ...yOptions },
+        },
+      });
+      const single = (yTitle, yOptions) => ({ ...cartesian(yTitle, yOptions), plugins: { legend: { display: false } } });
+      const percent = { ticks: { callback: (value) => `${value}%` } };
+      const point = { tension: 0.3, pointRadius: 3 };
+
+      charts.push(new Chart(document.getElementById("chart-monthly"), {
+        type: "bar",
+        data: {
+          labels: p.labels,
+          datasets: [
+            { type: "bar", label: "Income", data: p.income, backgroundColor: palette[0], borderRadius: 4 },
+            { type: "bar", label: "Expenses", data: p.expenses, backgroundColor: palette[1], borderRadius: 4 },
+            { type: "line", label: "Profit", data: p.profit, borderColor: palette[2], backgroundColor: palette[2], ...point },
+          ],
+        },
+        options: cartesian(p.currency),
+      }));
+
+      charts.push(new Chart(document.getElementById("chart-categories"), {
+        type: "doughnut",
+        data: {
+          labels: p.categories.labels,
+          datasets: [{
+            data: p.categories.values,
+            backgroundColor: p.categories.labels.map((_, i) => palette[i] ?? other),
+            borderColor: surface,
+            borderWidth: 2,
+          }],
+        },
+        options: { ...base, cutout: "60%", plugins: { legend: { position: "right" } } },
+      }));
+
+      charts.push(new Chart(document.getElementById("chart-cumulative"), {
+        type: "line",
+        data: { labels: p.labels, datasets: [{ label: "Cumulative profit", data: p.cumulative, borderColor: palette[0], backgroundColor: palette[0], ...point }] },
+        options: single(p.currency),
+      }));
+
+      charts.push(new Chart(document.getElementById("chart-margin"), {
+        type: "bar",
+        data: { labels: p.labels, datasets: [{ label: "Savings rate", data: p.margin, backgroundColor: palette[0], borderRadius: 4 }] },
+        options: single("%", percent),
+      }));
+
+      charts.push(new Chart(document.getElementById("chart-yoy"), {
+        type: "line",
+        data: { labels: p.labels, datasets: [{ label: "Income vs last year", data: p.yoy, borderColor: palette[0], backgroundColor: palette[0], spanGaps: false, ...point }] },
+        options: single("%", percent),
+      }));
+
+      window.financeCharts = charts;
+    };
+    // The chart library loads with defer. A boosted navigation has no loading state.
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", draw);
+    else draw();
+  })();
+</script>
+{% endif %}
+{% endblock %}

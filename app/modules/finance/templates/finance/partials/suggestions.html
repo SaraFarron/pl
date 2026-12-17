@@ -1,0 +1,3 @@
+{%- for name in names -%}
+<li><button type="button" data-value="{{ name }}" class="justify-start" @click="pick($el.dataset.value)" @keydown.arrow-down.prevent="move(1)" @keydown.arrow-up.prevent="move(-1)">{{ name }}</button></li>
+{%- endfor -%}

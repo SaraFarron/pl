@@ -1,0 +1,10 @@
+<nav id="auth-nav" class="mx-auto flex max-w-xl justify-end gap-2 p-4">
+  {% if user %}
+  <a href="/account" class="btn btn-ghost btn-sm">Account</a>
+  <form method="post" action="/sign-out" class="inline">
+    <button type="submit" class="btn btn-ghost btn-sm">Sign out</button>
+  </form>
+  {% else %}
+  <a href="/sign-in" class="btn btn-ghost btn-sm">Sign in</a>
+  {% endif %}
+</nav>

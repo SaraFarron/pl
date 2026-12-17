@@ -1,0 +1,12 @@
+<form method="post" action="/sign-in" hx-post="/sign-in" hx-target="this" hx-swap="outerHTML" hx-boost="false" class="space-y-4">
+  {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+  <label class="fieldset w-full">
+    <span class="label">Email</span>
+    <input type="email" name="email" value="{{ values.email }}" required autocomplete="email" class="input w-full">
+  </label>
+  <label class="fieldset w-full">
+    <span class="label">Password</span>
+    <input type="password" name="password" required autocomplete="current-password" class="input w-full">
+  </label>
+  <button type="submit" class="btn btn-primary w-full">Sign in</button>
+</form>

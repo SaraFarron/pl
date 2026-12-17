@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+<main class="mx-auto max-w-xl space-y-6 p-8">
+  <h1 class="text-2xl font-semibold">Sign in</h1>
+  {% include "auth/partials/sign_in_form.html" %}
+  {% include "auth/partials/oauth_buttons.html" %}
+  <p class="text-sm">No account? <a href="/sign-up" class="link">Sign up</a></p>
+</main>
+{% endblock %}

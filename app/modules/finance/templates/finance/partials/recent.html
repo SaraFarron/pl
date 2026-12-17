@@ -1,0 +1,28 @@
+<section id="recent-transactions" class="card bg-base-100 shadow" {% if oob %}hx-swap-oob="true"{% endif %}>
+  <div class="card-body">
+    <h2 class="card-title">Recent</h2>
+    {% if recent %}
+    <ul class="divide-y">
+      {% for t in recent %}
+      <li id="transaction-{{ t.id }}" class="flex items-center justify-between gap-3 py-2">
+        <div class="min-w-0">
+          <p class="truncate font-medium">{{ t.category }}</p>
+          <p class="text-sm opacity-70">
+            {{ t.occurred_on.isoformat() }}{% if t.currency != default_currency %} · {{ t.amount|money }} {{ t.currency }}{% endif %}
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="tabular-nums {{ 'text-success' if t.kind == 'income' else 'text-error' }}">
+            {{ '+' if t.kind == 'income' else '-' }}{{ t.amount_default|money }} {{ default_currency }}
+          </span>
+          <button type="button" hx-delete="/transactions/{{ t.id }}" hx-target="#transaction-{{ t.id }}" hx-swap="outerHTML"
+                  hx-confirm="Delete this entry?" class="btn btn-ghost btn-xs" aria-label="Delete {{ t.category }}">✕</button>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="opacity-70">No entries yet.</p>
+    {% endif %}
+  </div>
+</section>

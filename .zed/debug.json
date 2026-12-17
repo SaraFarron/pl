@@ -1,0 +1,10 @@
+[
+  {
+    "label": "FastAPI",
+    "adapter": "Debugpy",
+    "request": "launch",
+    "module": "uvicorn",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "args": ["app.main:app", "--host", "127.0.0.1", "--port", "8000"]
+  }
+]

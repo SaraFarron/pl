@@ -1,0 +1,6 @@
+{% if "github" in providers %}
+<a href="/auth/oauth/github/login" hx-boost="false" class="btn btn-outline w-full">Continue with GitHub</a>
+{% endif %}
+{% if "google" in providers %}
+<a href="/auth/oauth/google/login" hx-boost="false" class="btn btn-outline w-full">Continue with Google</a>
+{% endif %}

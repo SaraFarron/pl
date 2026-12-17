@@ -1,0 +1,14 @@
+# Local development database only, used by `make db-up`. Never used for deploys.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes: [db_dev_data:/var/lib/postgresql/data]
+
+volumes:
+  db_dev_data: {}

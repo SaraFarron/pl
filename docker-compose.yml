@@ -1,0 +1,45 @@
+# Deploy contract: the VPS runs `docker compose -p <name> up -d --build --remove-orphans`
+# with APP_HOST=<name>.<DOMAIN> and .env linked to env/<name>.env.
+# Do not add compose.override.yml: Compose loads it automatically on the VPS.
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    mem_limit: 512m
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/app
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET}  # module:auth
+      AUTH_PUBLIC_URL: ${AUTH_PUBLIC_URL:?set AUTH_PUBLIC_URL}  # module:auth
+    depends_on:
+      db:
+        condition: service_healthy
+    labels:
+      caddy: ${APP_HOST}
+      caddy.reverse_proxy: "{{upstreams 8000}}"
+    networks: [proxy, internal]
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [db_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      retries: 10
+    networks: [internal]
+
+volumes:
+  db_data: {}
+
+networks:
+  proxy:
+    external: true
+  internal: {}

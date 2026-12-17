@@ -1,0 +1,17 @@
+<div class="relative" x-data="{
+  pick(value) { this.$refs.input.value = value; this.$refs.input.focus(); this.$refs.list.style.display = 'none'; },
+  move(step) {
+    const items = [...this.$refs.list.querySelectorAll('button')];
+    const index = items.indexOf(document.activeElement);
+    if (index + step < 0) { this.$refs.input.focus(); return; }
+    items[index + step]?.focus();
+  }
+}" @click.outside="$refs.list.style.display = 'none'" @keydown.escape="$refs.list.style.display = 'none'">
+  <input x-ref="input" id="{{ kind }}-category" name="category" type="text" value="{{ value }}"
+         required maxlength="64" autocomplete="off" placeholder="Category, e.g. sports" class="input w-full"
+         hx-get="/transactions/suggest?kind={{ kind }}" hx-trigger="input changed delay:150ms, focus"
+         hx-target="#{{ kind }}-suggestions" hx-swap="innerHTML"
+         @input="$refs.list.style.display = ''" @focus="$refs.list.style.display = ''"
+         @keydown.arrow-down.prevent="move(1)">
+  <ul x-ref="list" id="{{ kind }}-suggestions" class="menu absolute top-full z-10 mt-1 w-full rounded-box bg-base-100 p-1 shadow empty:hidden"></ul>
+</div>
