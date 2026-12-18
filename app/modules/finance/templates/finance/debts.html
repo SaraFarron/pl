@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}Debts{% endblock %}
+
+{% block content %}
+<main class="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
+  {% include "finance/partials/nav.html" %}
+
+  <div class="stats stats-vertical w-full shadow md:stats-horizontal">
+    <div class="stat">
+      <div class="stat-title">Still owed</div>
+      <div class="stat-value text-2xl">{{ owed|money }}</div>
+      <div class="stat-desc">{{ default_currency }}, open debts at their latest balance</div>
+    </div>
+  </div>
+
+  <section class="card bg-base-100 shadow">
+    <div class="card-body">
+      <h2 class="card-title">Debts</h2>
+      {% if rows %}
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Creditor or name</th>
+              <th>Currency</th>
+              <th class="text-right">Balance</th>
+              <th class="text-right">{{ default_currency }}</th>
+              <th>As of</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for debt, latest in rows %}
+            <tr>
+              <td><a href="/debts/{{ debt.id }}" class="link">{{ debt.creditor }}</a></td>
+              <td>{{ debt.currency }}</td>
+              <td class="text-right">{{ latest.amount|money if latest else "–" }}</td>
+              <td class="text-right">{{ latest.amount_default|money if latest else "–" }}</td>
+              <td>{{ latest.as_of if latest else "–" }}</td>
+              <td>{% if debt.closed_on %}<span class="badge">Closed {{ debt.closed_on }}</span>{% else %}<span class="badge badge-warning">Open</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="opacity-70">No debts yet. Add one below.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card bg-base-100 shadow">
+    <form method="post" action="/debts" class="card-body gap-4">
+      <h2 class="card-title">Add a debt</h2>
+      <p class="text-sm opacity-70">Records what you owe on a date. A debt is not an income or an expense, so the dashboard and categories do not change.</p>
+      {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+      <div class="grid gap-4 md:grid-cols-2">
+        <label class="fieldset">
+          <span class="label">Creditor or name</span>
+          <input type="text" name="creditor" value="{{ form.creditor }}" maxlength="120" required class="input w-full">
+        </label>
+        <label class="fieldset">
+          <span class="label">Currency</span>
+          <select name="currency" class="select w-full">
+            {% for code in currencies %}
+            <option value="{{ code }}" {% if code == form.currency %}selected{% endif %}>{{ code }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="fieldset">
+          <span class="label">Amount owed</span>
+          <input type="text" inputmode="decimal" name="amount" value="{{ form.amount }}" required class="input w-full">
+        </label>
+        <label class="fieldset">
+          <span class="label">Amount owed on</span>
+          <input type="date" name="as_of" value="{{ form.as_of }}" max="{{ today }}" required class="input w-full">
+        </label>
+        <label class="fieldset">
+          <span class="label">Opened on (optional)</span>
+          <input type="date" name="opened_on" value="{{ form.opened_on }}" max="{{ today }}" class="input w-full">
+        </label>
+      </div>
+      <button type="submit" class="btn btn-primary">Add debt</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

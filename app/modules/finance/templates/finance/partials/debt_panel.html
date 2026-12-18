@@ -1,0 +1,75 @@
+<section id="debt-panel" class="space-y-6">
+  {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+  {% if message %}<div role="status" class="alert alert-success">{{ message }}</div>{% endif %}
+
+  <div class="grid gap-6 md:grid-cols-2">
+    <form hx-post="/debts/{{ debt.id }}/balances" hx-target="#debt-panel" hx-swap="outerHTML" class="card bg-base-100 shadow">
+      <div class="card-body gap-4">
+        <h2 class="card-title">Record a balance</h2>
+        <p class="text-sm opacity-70">What is still owed on a date, for example from a statement. The date must be after the last record.</p>
+        <label class="fieldset">
+          <span class="label">Owed on</span>
+          <input type="date" name="as_of" value="{{ balance.as_of }}" max="{{ today }}" required class="input w-full">
+        </label>
+        <label class="fieldset">
+          <span class="label">Still owed ({{ debt.currency }})</span>
+          <input type="text" inputmode="decimal" name="amount" value="{{ balance.amount }}" required class="input w-full">
+        </label>
+        <button type="submit" class="btn btn-primary">Record balance</button>
+      </div>
+    </form>
+
+    <form hx-post="/debts/{{ debt.id }}/payments" hx-target="#debt-panel" hx-swap="outerHTML" class="card bg-base-100 shadow">
+      <div class="card-body gap-4">
+        <h2 class="card-title">Record a payment</h2>
+        <p class="text-sm opacity-70">Lowers the last balance. It is not an expense, so no transaction is added.</p>
+        <label class="fieldset">
+          <span class="label">Paid on</span>
+          <input type="date" name="as_of" value="{{ payment.as_of }}" max="{{ today }}" required class="input w-full">
+        </label>
+        <label class="fieldset">
+          <span class="label">Paid ({{ debt.currency }})</span>
+          <input type="text" inputmode="decimal" name="paid" value="{{ payment.paid }}" required class="input w-full">
+        </label>
+        <button type="submit" class="btn btn-primary">Record payment</button>
+      </div>
+    </form>
+  </div>
+
+  <section class="card bg-base-100 shadow">
+    <div class="card-body">
+      <h2 class="card-title">History</h2>
+      <p class="text-sm opacity-70">Each row keeps the amount as entered and its conversion at the rate of that date, so later rate changes do not move it.</p>
+      {% if history %}
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th class="text-right">Owed ({{ debt.currency }})</th>
+              <th class="text-right">Payment</th>
+              <th class="text-right">Rate</th>
+              <th class="text-right">{{ default_currency }}</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in history %}
+            <tr>
+              <td>{{ row.as_of }}</td>
+              <td class="text-right">{{ row.amount|money }}</td>
+              <td class="text-right">{{ row.payment|money if row.payment is not none else "–" }}</td>
+              <td class="text-right">{{ row.rate }}</td>
+              <td class="text-right">{{ row.amount_default|money }}</td>
+              <td>{{ row.source }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="opacity-70">No records yet.</p>
+      {% endif %}
+    </div>
+  </section>
+</section>

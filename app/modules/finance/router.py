@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.templates import templates
 from app.modules.auth.deps import CurrentUser, DbSession
 from app.modules.auth.models import User
-from app.modules.finance import analytics, fx, service
-from app.modules.finance.models import Transaction
+from app.modules.finance import analytics, debts, fx, service
+from app.modules.finance.models import Debt, Transaction
 from app.modules.finance.service import FinanceError
 
 router = APIRouter()
@@ -267,3 +267,234 @@ def save_settings(
             "message": message,
         },
     )
+
+
+def _iso(day: date | None) -> str:
+    return day.isoformat() if day is not None else ""
+
+
+def _optional_day(raw: str) -> date | None:
+    return service.parse_day(raw) if raw else None
+
+
+def _owned_debt(db: Session, user: User, debt_id: int) -> Debt:
+    # Another user's debt is "not found", the same as a missing one.
+    debt = debts.get_debt(db, user, debt_id)
+    if debt is None:
+        raise HTTPException(status_code=404)
+    return debt
+
+
+def _debts_page(
+    request: Request,
+    db: Session,
+    user: User,
+    *,
+    form: dict[str, str] | None = None,
+    error: str | None = None,
+) -> Response:
+    default = service.get_default_currency(db, user)
+    today = service.today().isoformat()
+    rows = debts.list_debts(db, user)
+    blank = {
+        "creditor": "",
+        "currency": default,
+        "opened_on": "",
+        "as_of": today,
+        "amount": "",
+    }
+    return templates.TemplateResponse(
+        request,
+        "finance/debts.html",
+        {
+            "default_currency": default,
+            "currencies": fx.CURRENCIES,
+            "rows": rows,
+            "owed": debts.owed_now(rows),
+            "today": today,
+            "form": form or blank,
+            "error": error,
+        },
+    )
+
+
+def _debt_context(
+    db: Session, user: User, debt: Debt, **overrides: Any
+) -> dict[str, Any]:
+    today = service.today().isoformat()
+    context: dict[str, Any] = {
+        "debt": debt,
+        "default_currency": service.get_default_currency(db, user),
+        "today": today,
+        "history": debts.history(db, user, debt),
+        "details": {
+            "creditor": debt.creditor,
+            "opened_on": _iso(debt.opened_on),
+            "closed_on": _iso(debt.closed_on),
+        },
+        "balance": {"as_of": today, "amount": ""},
+        "payment": {"as_of": today, "paid": ""},
+        "error": None,
+        "message": None,
+    }
+    return {**context, **overrides}
+
+
+@router.get("/debts", response_class=HTMLResponse, response_model=None)
+def debts_page(request: Request, db: DbSession, user: CurrentUser) -> Response:
+    if user is None:
+        return RedirectResponse("/sign-in", status_code=303)
+    return _debts_page(request, db, user)
+
+
+@router.post("/debts", response_class=HTMLResponse, response_model=None)
+def create_debt(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    creditor: Annotated[str, Form()] = "",
+    currency: Annotated[str, Form()] = "",
+    opened_on: Annotated[str, Form()] = "",
+    as_of: Annotated[str, Form()] = "",
+    amount: Annotated[str, Form()] = "",
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    form = {
+        "creditor": creditor,
+        "currency": currency,
+        "opened_on": opened_on,
+        "as_of": as_of,
+        "amount": amount,
+    }
+    try:
+        debt = debts.create_debt(
+            db,
+            user,
+            creditor=creditor,
+            currency=currency,
+            opened_on=_optional_day(opened_on),
+            as_of=service.parse_day(as_of),
+            amount=service.parse_amount(amount, allow_zero=True),
+        )
+    except FinanceError as exc:
+        return _debts_page(request, db, user, form=form, error=str(exc))
+    return RedirectResponse(f"/debts/{debt.id}", status_code=303)
+
+
+@router.get("/debts/{debt_id}", response_class=HTMLResponse, response_model=None)
+def debt_page(
+    debt_id: int, request: Request, db: DbSession, user: CurrentUser
+) -> Response:
+    if user is None:
+        return RedirectResponse("/sign-in", status_code=303)
+    debt = _owned_debt(db, user, debt_id)
+    return templates.TemplateResponse(
+        request, "finance/debt.html", _debt_context(db, user, debt)
+    )
+
+
+@router.post("/debts/{debt_id}", response_class=HTMLResponse, response_model=None)
+def edit_debt(
+    debt_id: int,
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    creditor: Annotated[str, Form()] = "",
+    opened_on: Annotated[str, Form()] = "",
+    closed_on: Annotated[str, Form()] = "",
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    debt = _owned_debt(db, user, debt_id)
+    details = {"creditor": creditor, "opened_on": opened_on, "closed_on": closed_on}
+    try:
+        debts.update_debt(
+            db,
+            user,
+            debt,
+            creditor=creditor,
+            opened_on=_optional_day(opened_on),
+            closed_on=_optional_day(closed_on),
+        )
+    except FinanceError as exc:
+        context = _debt_context(db, user, debt, details=details, error=str(exc))
+    else:
+        context = _debt_context(db, user, debt, message="Saved.")
+    return templates.TemplateResponse(
+        request, "finance/partials/debt_details.html", context
+    )
+
+
+@router.post(
+    "/debts/{debt_id}/balances", response_class=HTMLResponse, response_model=None
+)
+def add_balance(
+    debt_id: int,
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    as_of: Annotated[str, Form()] = "",
+    amount: Annotated[str, Form()] = "",
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    debt = _owned_debt(db, user, debt_id)
+    balance = {"as_of": as_of, "amount": amount}
+    try:
+        debts.record_balance(
+            db,
+            user,
+            debt,
+            as_of=service.parse_day(as_of),
+            amount=service.parse_amount(amount, allow_zero=True),
+        )
+    except FinanceError as exc:
+        context = _debt_context(db, user, debt, balance=balance, error=str(exc))
+    else:
+        context = _debt_context(db, user, debt, message="Balance recorded.")
+    return templates.TemplateResponse(
+        request, "finance/partials/debt_panel.html", context
+    )
+
+
+@router.post(
+    "/debts/{debt_id}/payments", response_class=HTMLResponse, response_model=None
+)
+def add_payment(
+    debt_id: int,
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    as_of: Annotated[str, Form()] = "",
+    paid: Annotated[str, Form()] = "",
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    debt = _owned_debt(db, user, debt_id)
+    payment = {"as_of": as_of, "paid": paid}
+    try:
+        debts.record_payment(
+            db,
+            user,
+            debt,
+            as_of=service.parse_day(as_of),
+            paid=service.parse_amount(paid),
+        )
+    except FinanceError as exc:
+        context = _debt_context(db, user, debt, payment=payment, error=str(exc))
+    else:
+        context = _debt_context(db, user, debt, message="Payment recorded.")
+    return templates.TemplateResponse(
+        request, "finance/partials/debt_panel.html", context
+    )
+
+
+@router.delete("/debts/{debt_id}", response_class=HTMLResponse)
+def delete_debt(
+    debt_id: int, request: Request, db: DbSession, user: CurrentUser
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    debts.delete_debt(db, user, _owned_debt(db, user, debt_id))
+    return Response(status_code=200, headers={"HX-Redirect": "/debts"})

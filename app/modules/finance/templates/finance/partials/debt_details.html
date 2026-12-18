@@ -1,0 +1,26 @@
+<section id="debt-details" class="card bg-base-100 shadow">
+  <form hx-post="/debts/{{ debt.id }}" hx-target="#debt-details" hx-swap="outerHTML" class="card-body gap-4">
+    <h2 class="card-title">{{ debt.creditor }} <span class="badge">{{ debt.currency }}</span></h2>
+    <p class="text-sm opacity-70">The currency is fixed when the debt is created. Setting a closing date does not change the balances.</p>
+    {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+    {% if message %}<div role="status" class="alert alert-success">{{ message }}</div>{% endif %}
+    <div class="grid gap-4 md:grid-cols-3">
+      <label class="fieldset md:col-span-3">
+        <span class="label">Creditor or name</span>
+        <input type="text" name="creditor" value="{{ details.creditor }}" maxlength="120" required class="input w-full">
+      </label>
+      <label class="fieldset">
+        <span class="label">Opened on</span>
+        <input type="date" name="opened_on" value="{{ details.opened_on }}" max="{{ today }}" class="input w-full">
+      </label>
+      <label class="fieldset">
+        <span class="label">Closed on</span>
+        <input type="date" name="closed_on" value="{{ details.closed_on }}" max="{{ today }}" class="input w-full">
+      </label>
+    </div>
+    <div class="flex flex-wrap justify-between gap-2">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <button type="button" class="btn btn-error btn-outline" hx-delete="/debts/{{ debt.id }}" hx-confirm="Delete this debt and its whole history?">Delete debt</button>
+    </div>
+  </form>
+</section>

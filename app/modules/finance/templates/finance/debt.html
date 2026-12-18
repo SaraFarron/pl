@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}{{ debt.creditor }}{% endblock %}
+
+{% block content %}
+<main class="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
+  {% include "finance/partials/nav.html" %}
+  <a href="/debts" class="link text-sm">All debts</a>
+  {% include "finance/partials/debt_details.html" %}
+  {% include "finance/partials/debt_panel.html" %}
+</main>
+{% endblock %}

@@ -2,5 +2,6 @@
 <nav class="menu menu-horizontal w-full rounded-box bg-base-100 shadow-sm">
   <li><a href="/" class="{{ 'menu-active' if current == '/' }}">Dashboard</a></li>
   <li><a href="/add" class="{{ 'menu-active' if current == '/add' }}">Add</a></li>
+  <li><a href="/debts" class="{{ 'menu-active' if current.startswith('/debts') }}">Debts</a></li>
   <li><a href="/settings" class="{{ 'menu-active' if current == '/settings' }}">Settings</a></li>
 </nav>

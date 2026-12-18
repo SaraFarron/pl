@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.auth.models import User
 from app.modules.finance import analytics, fx
-from app.modules.finance.models import FinanceSettings, Transaction
+from app.modules.finance.models import Debt, DebtBalance, FinanceSettings, Transaction
 
 DEFAULT_CURRENCY = "EUR"
 KINDS = ("income", "expense")
@@ -29,13 +29,14 @@ def normalize_category(raw: str) -> str:
     return " ".join(raw.split()).lower()
 
 
-def parse_amount(raw: str) -> Decimal:
+def parse_amount(raw: str, *, allow_zero: bool = False) -> Decimal:
     try:
         amount = Decimal(raw.strip())
     except InvalidOperation:
         raise FinanceError("Enter an amount, for example 12.50.") from None
-    if not amount.is_finite() or amount <= 0:
-        raise FinanceError("Enter an amount greater than zero.")
+    minimum = "of zero or more" if allow_zero else "greater than zero"
+    if not amount.is_finite() or amount < 0 or (amount == 0 and not allow_zero):
+        raise FinanceError(f"Enter an amount {minimum}.")
     if amount != amount.quantize(CENT):
         raise FinanceError("Use at most two decimal places.")
     if amount > MAX_AMOUNT:
@@ -73,14 +74,27 @@ def set_default_currency(db: Session, user: User, raw_currency: str) -> None:
     if currency == get_default_currency(db, user):
         return
     rows = list(db.scalars(select(Transaction).where(Transaction.user_id == user.id)))
+    balances = list(
+        db.scalars(select(DebtBalance).where(DebtBalance.user_id == user.id))
+    )
+    debt_currencies = dict(
+        db.execute(select(Debt.id, Debt.currency).where(Debt.user_id == user.id)).all()
+    )
     # Fetch every rate before changing a row, so a failed fetch changes nothing.
     try:
         rates = [fx.get_rate(row.occurred_on, row.currency, currency) for row in rows]
+        debt_rates = [
+            fx.get_rate(balance.as_of, debt_currencies[balance.debt_id], currency)
+            for balance in balances
+        ]
     except fx.FxError as exc:
         raise FinanceError(str(exc)) from exc
     for row, rate in zip(rows, rates, strict=True):
         row.rate = rate
         row.amount_default = _convert(row.amount, rate)
+    for balance, rate in zip(balances, debt_rates, strict=True):
+        balance.rate = rate
+        balance.amount_default = _convert(balance.amount, rate)
     row_settings = db.get(FinanceSettings, user.id)
     if row_settings is None:
         db.add(FinanceSettings(user_id=user.id, default_currency=currency))
