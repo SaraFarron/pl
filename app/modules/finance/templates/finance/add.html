@@ -9,6 +9,7 @@
     {% with form = forms.expense %}{% include "finance/partials/entry_form.html" %}{% endwith %}
     {% with form = forms.income %}{% include "finance/partials/entry_form.html" %}{% endwith %}
   </div>
+  {% include "finance/partials/import_card.html" %}
   {% include "finance/partials/recent.html" %}
 </main>
 {% endblock %}

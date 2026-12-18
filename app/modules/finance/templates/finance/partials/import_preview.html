@@ -1,0 +1,65 @@
+<div class="card-body gap-4" x-data="{ page: 1 }">
+  <h2 class="card-title">Review import</h2>
+  {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+  {% if rows %}
+  <p class="text-sm opacity-70">
+    {{ rows|length }} {{ 'row' if rows|length == 1 else 'rows' }}{% if bad %}, {{ bad }} with a problem{% endif %}{% if duplicates %}, {{ duplicates }} already in your data{% endif %}.
+    Edit any field. Tick Skip to leave a row out.
+  </p>
+  {% if duplicates %}
+  <p class="text-sm"><span class="inline-block size-3 rounded-sm border-2 border-warning bg-warning/20 align-middle"></span>
+    Orange rows are already saved. Skip them, or save them to add a second copy.</p>
+  {% endif %}
+  <datalist id="import-currencies">
+    {% for code in currencies %}<option value="{{ code }}"></option>{% endfor %}
+  </datalist>
+  <form hx-post="/transactions/import" hx-target="#import-card" hx-swap="innerHTML"
+        hx-confirm="Save these rows to your data?" class="flex flex-col gap-4"
+        @keydown.enter="$event.target.type !== 'submit' && $event.preventDefault()">
+    {% if pages > 1 %}
+    <nav class="flex items-center justify-between gap-2" aria-label="Preview pages">
+      <button type="button" class="btn btn-sm" @click="page--" :disabled="page === 1">Previous</button>
+      <span class="text-sm tabular-nums">Page <span x-text="page"></span> of {{ pages }}</span>
+      <button type="button" class="btn btn-sm" @click="page++" :disabled="page === {{ pages }}">Next</button>
+    </nav>
+    {% endif %}
+    <div class="overflow-x-auto">
+      <table class="table table-xs">
+        <thead>
+          <tr><th>Skip</th><th>Date</th><th>Kind</th><th>Amount</th><th>Currency</th><th>Category</th><th>Problem</th></tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          {% set frame = 'bg-warning/20 border-y-2 border-warning' if row.duplicate else '' %}
+          <tr x-show="page === {{ loop.index0 // page_size + 1 }}" class="{{ 'text-error' if row.error }}">
+            <td class="{{ frame }}{{ ' border-l-4' if row.duplicate }}"><input type="checkbox" name="skip" value="{{ loop.index0 }}" {% if row.skipped %}checked{% endif %}
+                       class="checkbox checkbox-xs" aria-label="Skip row {{ loop.index }}"></td>
+            <td class="{{ frame }}"><input name="occurred_on" value="{{ row.values.occurred_on }}" placeholder="YYYY-MM-DD"
+                       class="input input-xs w-28" aria-label="Date, row {{ loop.index }}"></td>
+            <td class="{{ frame }}">
+              <select name="kind" class="select select-xs" aria-label="Kind, row {{ loop.index }}">
+                <option value="">–</option>
+                {% for kind in ['income', 'expense'] %}
+                <option value="{{ kind }}" {% if row.values.kind == kind %}selected{% endif %}>{{ kind }}</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td class="{{ frame }}"><input name="amount" value="{{ row.values.amount }}" inputmode="decimal"
+                       class="input input-xs w-24 tabular-nums" aria-label="Amount, row {{ loop.index }}"></td>
+            <td class="{{ frame }}"><input name="currency" value="{{ row.values.currency }}" list="import-currencies" maxlength="3"
+                       class="input input-xs w-16" aria-label="Currency, row {{ loop.index }}"></td>
+            <td class="{{ frame }}"><input name="category" value="{{ row.values.category }}" maxlength="64"
+                       class="input input-xs w-40" aria-label="Category, row {{ loop.index }}"></td>
+            <td class="{{ frame }} text-xs">{{ row.error or ('Already in your data' if row.duplicate else '') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <a href="/add" class="btn btn-ghost">Cancel</a>
+      <button type="submit" class="btn btn-primary">Save import</button>
+    </div>
+  </form>
+  {% endif %}
+</div>

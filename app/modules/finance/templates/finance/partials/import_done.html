@@ -1,0 +1,8 @@
+<div class="card-body gap-4">
+  <h2 class="card-title">Import CSV</h2>
+  <div role="status" class="alert alert-success">
+    Imported {{ imported }} {{ 'entry' if imported == 1 else 'entries' }}.
+  </div>
+  <a href="/add" class="btn btn-ghost w-fit">Import another file</a>
+</div>
+{% include "finance/partials/recent.html" %}

@@ -1,0 +1,20 @@
+<section id="import-card" class="card bg-base-100 shadow">
+  <div class="card-body gap-4">
+    <h2 class="card-title">Import CSV</h2>
+    <p class="text-sm opacity-70">
+      Columns: occurred_on (YYYY-MM-DD), kind (income or expense), amount, currency, category.
+      Each row is converted at its date's rate, as if you had added it by hand.
+    </p>
+    <form x-data="{ over: false }" x-ref="form" hx-post="/transactions/import/preview" hx-encoding="multipart/form-data"
+          hx-target="#import-card" hx-swap="innerHTML">
+      <label class="flex cursor-pointer flex-col items-center gap-2 rounded-box border-2 border-dashed p-8 text-center"
+             :class="over ? 'border-primary bg-base-200' : 'border-base-300'"
+             @dragover.prevent="over = true" @dragleave="over = false"
+             @drop.prevent="over = false; $refs.file.files = $event.dataTransfer.files; $refs.form.requestSubmit()">
+        <span>Drop a CSV file here, or click to choose one</span>
+        <input x-ref="file" type="file" name="file" accept=".csv,text/csv" class="sr-only"
+               @change="$refs.form.requestSubmit()">
+      </label>
+    </form>
+  </div>
+</section>

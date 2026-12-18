@@ -1,18 +1,30 @@
 import json
+import math
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import (
+    APIRouter,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.templates import templates
-from app.modules.auth.deps import CurrentUser, DbSession
+from app.modules.auth.deps import CurrentUser, DbSession, RequiredUser
 from app.modules.auth.models import User
-from app.modules.finance import analytics, debts, fx, service
+from app.modules.finance import analytics, csv_import, debts, fx, service
 from app.modules.finance.models import Debt, Transaction
-from app.modules.finance.service import FinanceError
+from app.modules.finance.service import FinanceError, NewEntry
 
 router = APIRouter()
 
@@ -222,6 +234,115 @@ def delete_transaction(
         raise HTTPException(status_code=404)
     # An empty swap removes the row from the list.
     return HTMLResponse("")
+
+
+def _import_preview(
+    request: Request, rows: list[csv_import.ImportRow], error: str | None = None
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "finance/partials/import_preview.html",
+        {
+            "rows": rows,
+            "bad": sum(row.error is not None for row in rows),
+            "duplicates": sum(row.duplicate for row in rows),
+            "pages": max(1, math.ceil(len(rows) / csv_import.PAGE_SIZE)),
+            "page_size": csv_import.PAGE_SIZE,
+            "currencies": fx.CURRENCIES,
+            "error": error,
+        },
+    )
+
+
+@router.post(
+    "/transactions/import/preview", response_class=HTMLResponse, response_model=None
+)
+def preview_import(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    file: Annotated[UploadFile, File()],
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    try:
+        content = file.file.read(csv_import.MAX_BYTES + 1)
+        rows = [
+            csv_import.ImportRow(values=values)
+            for values in csv_import.read_rows(content)
+        ]
+    except FinanceError as exc:
+        return _import_preview(request, [], error=str(exc))
+    csv_import.check_rows(rows)
+    csv_import.flag_duplicates(db, user, rows)
+    return _import_preview(request, rows)
+
+
+@router.post("/transactions/import", response_class=HTMLResponse, response_model=None)
+async def save_import(request: Request, db: DbSession, user: CurrentUser) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    # Starlette allows 1000 form fields by default. A full import needs more.
+    form = await request.form(max_fields=csv_import.MAX_FORM_FIELDS)
+    try:
+        rows = csv_import.rows_from_form(form)
+    except FinanceError as exc:
+        return _import_preview(request, [], error=str(exc))
+    csv_import.check_rows(rows)
+    csv_import.flag_duplicates(db, user, rows)
+    if any(row.error is not None for row in rows):
+        return _import_preview(
+            request, rows, error="Fix or skip the highlighted rows, then save again."
+        )
+    entries = [row.entry for row in rows if row.entry is not None]
+    if not entries:
+        return _import_preview(
+            request, rows, error="Nothing to save. Leave at least one row unskipped."
+        )
+    try:
+        await run_in_threadpool(service.add_entries, db, user, entries)
+    except FinanceError as exc:
+        return _import_preview(request, rows, error=str(exc))
+    context = {**_base_context(db, user), "imported": len(entries), "oob": True}
+    return templates.TemplateResponse(
+        request, "finance/partials/import_done.html", context
+    )
+
+
+class EntryIn(BaseModel):
+    occurred_on: str
+    kind: str
+    amount: str
+    currency: str
+    category: str
+
+
+class BulkIn(BaseModel):
+    entries: list[EntryIn] = Field(max_length=csv_import.MAX_ROWS)
+
+
+@router.post("/api/transactions/bulk", status_code=201, response_model=None)
+async def add_bulk(body: BulkIn, db: DbSession, user: RequiredUser) -> Response:
+    """Save many entries. Each row takes the same fields as a CSV row.
+
+    Every row is checked first, and a bad row returns 422 with its index (from 0)
+    and nothing is saved. Rates are fetched once per currency, and the rows are
+    written in batches.
+    """
+    errors: list[dict[str, object]] = []
+    entries: list[NewEntry] = []
+    for index, entry in enumerate(body.entries):
+        try:
+            entries.append(csv_import.to_entry(entry.model_dump()))
+        except FinanceError as exc:
+            errors.append({"row": index, "error": str(exc)})
+    if errors:
+        return JSONResponse({"errors": errors}, status_code=422)
+    try:
+        await run_in_threadpool(service.add_entries, db, user, entries)
+    except FinanceError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+    return JSONResponse({"saved": len(entries)}, status_code=201)
 
 
 @router.get("/settings", response_class=HTMLResponse, response_model=None)

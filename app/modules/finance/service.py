@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -15,6 +16,8 @@ MAX_AMOUNT = Decimal("999999999999.99")
 SUGGESTION_LIMIT = 8
 RECENT_LIMIT = 10
 CENT = Decimal("0.01")
+# Rows per INSERT batch. Each batch is flushed; the commit comes once, at the end.
+BATCH_SIZE = 500
 
 
 class FinanceError(Exception):
@@ -82,25 +85,128 @@ def set_default_currency(db: Session, user: User, raw_currency: str) -> None:
     )
     # Fetch every rate before changing a row, so a failed fetch changes nothing.
     try:
-        rates = [fx.get_rate(row.occurred_on, row.currency, currency) for row in rows]
-        debt_rates = [
-            fx.get_rate(balance.as_of, debt_currencies[balance.debt_id], currency)
-            for balance in balances
-        ]
+        row_rates = fx.rates_for(
+            ((row.occurred_on, row.currency) for row in rows), currency
+        )
+        balance_rates = fx.rates_for(
+            ((balance.as_of, debt_currencies[balance.debt_id]) for balance in balances),
+            currency,
+        )
     except fx.FxError as exc:
         raise FinanceError(str(exc)) from exc
-    for row, rate in zip(rows, rates, strict=True):
-        row.rate = rate
-        row.amount_default = _convert(row.amount, rate)
-    for balance, rate in zip(balances, debt_rates, strict=True):
-        balance.rate = rate
-        balance.amount_default = _convert(balance.amount, rate)
+    for row in rows:
+        row.rate = row_rates[(row.occurred_on, row.currency)]
+        row.amount_default = _convert(row.amount, row.rate)
+    for balance in balances:
+        balance.rate = balance_rates[(balance.as_of, debt_currencies[balance.debt_id])]
+        balance.amount_default = _convert(balance.amount, balance.rate)
     row_settings = db.get(FinanceSettings, user.id)
     if row_settings is None:
         db.add(FinanceSettings(user_id=user.id, default_currency=currency))
     else:
         row_settings.default_currency = currency
     db.commit()
+
+
+@dataclass(frozen=True)
+class NewEntry:
+    """A checked entry, ready to save. The category is already normalized."""
+
+    kind: str
+    amount: Decimal
+    currency: str
+    occurred_on: date
+    category: str
+
+
+def check_entry(
+    *,
+    kind: str,
+    amount: Decimal,
+    currency: str,
+    occurred_on: date,
+    category: str,
+) -> NewEntry:
+    if kind not in KINDS:
+        raise FinanceError("Choose income or expense.")
+    name = normalize_category(category)
+    if not name:
+        raise FinanceError("Enter a category.")
+    if len(name) > MAX_CATEGORY_LENGTH:
+        raise FinanceError(f"Keep the category under {MAX_CATEGORY_LENGTH} characters.")
+    return NewEntry(
+        kind=kind,
+        amount=amount,
+        currency=validate_currency(currency),
+        occurred_on=occurred_on,
+        category=name,
+    )
+
+
+def add_entries(db: Session, user: User, entries: list[NewEntry]) -> list[Transaction]:
+    """Save entries in batches, with one commit at the end.
+
+    Rates are fetched first, in one request per currency. If a fetch fails,
+    nothing is saved.
+    """
+    default = get_default_currency(db, user)
+    try:
+        rates = fx.rates_for(
+            ((entry.occurred_on, entry.currency) for entry in entries), default
+        )
+    except fx.FxError as exc:
+        raise FinanceError(str(exc)) from exc
+    transactions = [
+        Transaction(
+            user_id=user.id,
+            kind=entry.kind,
+            occurred_on=entry.occurred_on,
+            amount=entry.amount,
+            currency=entry.currency,
+            rate=rates[(entry.occurred_on, entry.currency)],
+            amount_default=_convert(
+                entry.amount, rates[(entry.occurred_on, entry.currency)]
+            ),
+            category=entry.category,
+        )
+        for entry in entries
+    ]
+    for start in range(0, len(transactions), BATCH_SIZE):
+        db.add_all(transactions[start : start + BATCH_SIZE])
+        db.flush()
+    db.commit()
+    return transactions
+
+
+EntryKey = tuple[date, str, Decimal, str, str]
+
+
+def entry_key(entry: NewEntry) -> EntryKey:
+    return (entry.occurred_on, entry.kind, entry.amount, entry.currency, entry.category)
+
+
+def saved_keys(db: Session, user: User, entries: list[NewEntry]) -> set[EntryKey]:
+    """Which of `entries` the user already has saved. One query for all."""
+    if not entries:
+        return set()
+    days = [entry.occurred_on for entry in entries]
+    saved = db.execute(
+        select(
+            Transaction.occurred_on,
+            Transaction.kind,
+            Transaction.amount,
+            Transaction.currency,
+            Transaction.category,
+        ).where(
+            Transaction.user_id == user.id,
+            Transaction.occurred_on.between(min(days), max(days)),
+        )
+    )
+    existing = {
+        (d, kind, amount, currency, category)
+        for d, kind, amount, currency, category in saved
+    }
+    return existing & {entry_key(entry) for entry in entries}
 
 
 def add_transaction(
@@ -113,31 +219,14 @@ def add_transaction(
     occurred_on: date,
     category: str,
 ) -> Transaction:
-    if kind not in KINDS:
-        raise FinanceError("Choose income or expense.")
-    name = normalize_category(category)
-    if not name:
-        raise FinanceError("Enter a category.")
-    if len(name) > MAX_CATEGORY_LENGTH:
-        raise FinanceError(f"Keep the category under {MAX_CATEGORY_LENGTH} characters.")
-    currency = validate_currency(currency)
-    try:
-        rate = fx.get_rate(occurred_on, currency, get_default_currency(db, user))
-    except fx.FxError as exc:
-        raise FinanceError(str(exc)) from exc
-    transaction = Transaction(
-        user_id=user.id,
+    entry = check_entry(
         kind=kind,
-        occurred_on=occurred_on,
         amount=amount,
         currency=currency,
-        rate=rate,
-        amount_default=_convert(amount, rate),
-        category=name,
+        occurred_on=occurred_on,
+        category=category,
     )
-    db.add(transaction)
-    db.commit()
-    db.refresh(transaction)
+    [transaction] = add_entries(db, user, [entry])
     return transaction
 
 
