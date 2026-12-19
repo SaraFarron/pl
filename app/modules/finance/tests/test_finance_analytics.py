@@ -78,6 +78,17 @@ def test_categories_keep_top_six_and_fold_the_rest_into_other() -> None:
     assert dashboard.categories[-1][1] == Decimal(30)
 
 
+def test_nodata_category_is_left_out() -> None:
+    entries = [
+        entry(date(2026, 1, 1), "expense", "nodata", "900"),
+        entry(date(2026, 1, 2), "expense", "food", "400"),
+    ]
+
+    dashboard = analytics.build_dashboard(entries, date(2026, 1, 1), date(2026, 1, 1))
+
+    assert dashboard.categories == [("food", Decimal(400))]
+
+
 def test_chart_payload_uses_null_for_missing_values() -> None:
     entries = [entry(date(2026, 1, 9), "expense", "food", "400")]
     dashboard = analytics.build_dashboard(entries, date(2026, 1, 1), date(2026, 1, 1))

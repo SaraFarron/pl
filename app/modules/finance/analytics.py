@@ -9,6 +9,7 @@ from app.core.i18n import format_month
 
 TOP_CATEGORIES = 6
 OTHER = "Other"
+NO_DATA = "nodata"  # a category that is left out of the category chart
 
 
 class Entry(NamedTuple):
@@ -116,7 +117,8 @@ def build_dashboard(entries: Sequence[Entry], first: date, last: date) -> Dashbo
     for entry in entries:
         if entry.kind == "expense" and first <= entry.day < end:
             spent[entry.category] += entry.amount
-    ranked = sorted(spent.items(), key=lambda item: item[1], reverse=True)
+    with_data = [(name, amount) for name, amount in spent.items() if name != NO_DATA]
+    ranked = sorted(with_data, key=lambda item: item[1], reverse=True)
     categories = ranked[:TOP_CATEGORIES]
     rest = sum((amount for _, amount in ranked[TOP_CATEGORIES:]), Decimal(0))
     if rest:
