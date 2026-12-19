@@ -9,7 +9,7 @@
         <p class="text-sm opacity-70">{{ _("What is still owed on a date, for example from a statement. The date must be after the last record.") }}</p>
         <label class="fieldset">
           <span class="label">{{ _("Owed on") }}</span>
-          <input type="date" name="as_of" value="{{ balance.as_of }}" max="{{ today }}" required class="input w-full">
+          <input type="text" name="as_of" value="{{ balance.as_of }}" placeholder="dd.mm.yyyy" required class="input w-full">
         </label>
         <label class="fieldset">
           <span class="label">{{ _("Still owed") }} ({{ debt.currency }})</span>
@@ -25,7 +25,7 @@
         <p class="text-sm opacity-70">{{ _("Lowers the last balance. It is not an expense, so no transaction is added.") }}</p>
         <label class="fieldset">
           <span class="label">{{ _("Paid on") }}</span>
-          <input type="date" name="as_of" value="{{ payment.as_of }}" max="{{ today }}" required class="input w-full">
+          <input type="text" name="as_of" value="{{ payment.as_of }}" placeholder="dd.mm.yyyy" required class="input w-full">
         </label>
         <label class="fieldset">
           <span class="label">{{ _("Paid") }} ({{ debt.currency }})</span>

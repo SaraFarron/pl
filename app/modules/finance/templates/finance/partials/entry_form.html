@@ -23,7 +23,7 @@
     </div>
     <label class="fieldset">
       <span class="label">{{ _("Date") }}</span>
-      <input type="date" name="occurred_on" value="{{ form.values.occurred_on }}" max="{{ today }}" required class="input w-full">
+      <input type="text" name="occurred_on" value="{{ form.values.occurred_on }}" placeholder="dd.mm.yyyy" required class="input w-full">
     </label>
     <div class="fieldset">
       <span class="label">{{ _("Category") }}</span>

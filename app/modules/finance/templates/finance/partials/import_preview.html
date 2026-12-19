@@ -34,7 +34,7 @@
           <tr x-show="page === {{ loop.index0 // page_size + 1 }}" class="{{ 'text-error' if row.error }}">
             <td class="{{ frame }}{{ ' border-l-4' if row.duplicate }}"><input type="checkbox" name="skip" value="{{ loop.index0 }}" {% if row.skipped %}checked{% endif %}
                        class="checkbox checkbox-xs" aria-label="{{ _('Skip row {number}', number=loop.index) }}"></td>
-            <td class="{{ frame }}"><input name="occurred_on" value="{{ row.values.occurred_on }}" placeholder="YYYY-MM-DD"
+            <td class="{{ frame }}"><input name="occurred_on" value="{{ row.values.occurred_on }}" placeholder="dd.mm.yyyy"
                        class="input input-xs w-28" aria-label="{{ _('Date, row {number}', number=loop.index) }}"></td>
             <td class="{{ frame }}">
               <select name="kind" class="select select-xs" aria-label="{{ _('Kind, row {number}', number=loop.index) }}">

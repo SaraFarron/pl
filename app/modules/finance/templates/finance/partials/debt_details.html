@@ -11,11 +11,11 @@
       </div>
       <label class="fieldset">
         <span class="label">{{ _("Opened on") }}</span>
-        <input type="date" name="opened_on" value="{{ details.opened_on }}" max="{{ today }}" class="input w-full">
+        <input type="text" name="opened_on" value="{{ details.opened_on }}" placeholder="dd.mm.yyyy" class="input w-full">
       </label>
       <label class="fieldset">
         <span class="label">{{ _("Closed on") }}</span>
-        <input type="date" name="closed_on" value="{{ details.closed_on }}" max="{{ today }}" class="input w-full">
+        <input type="text" name="closed_on" value="{{ details.closed_on }}" placeholder="dd.mm.yyyy" class="input w-full">
       </label>
     </div>
     <div class="flex flex-wrap justify-between gap-2">

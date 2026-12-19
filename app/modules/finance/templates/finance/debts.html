@@ -92,11 +92,11 @@
         </label>
         <label class="fieldset">
           <span class="label">{{ _("Amount owed on") }}</span>
-          <input type="date" name="as_of" value="{{ form.as_of }}" max="{{ today }}" required class="input w-full">
+          <input type="text" name="as_of" value="{{ form.as_of }}" placeholder="dd.mm.yyyy" required class="input w-full">
         </label>
         <label class="fieldset">
           <span class="label">{{ _("Opened on (optional)") }}</span>
-          <input type="date" name="opened_on" value="{{ form.opened_on }}" max="{{ today }}" class="input w-full">
+          <input type="text" name="opened_on" value="{{ form.opened_on }}" placeholder="dd.mm.yyyy" class="input w-full">
         </label>
       </div>
       <button type="submit" class="btn btn-primary">{{ _("Add debt") }}</button>

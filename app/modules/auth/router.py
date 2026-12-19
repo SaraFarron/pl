@@ -327,7 +327,8 @@ def account_page(request: Request, user: CurrentUser) -> Response:
 
 @router.get("/partials/auth/nav", response_class=HTMLResponse)
 def nav_partial(request: Request, user: CurrentUser) -> HTMLResponse:
-    # Loaded by base.html on every page, so the nav shows the current sign-in state.
+    # Loaded by base.html once per full page load. hx-preserve keeps it across
+    # boosted navigation, so the nav is not fetched again on each page change.
     return templates.TemplateResponse(request, "auth/partials/nav.html", {"user": user})
 
 

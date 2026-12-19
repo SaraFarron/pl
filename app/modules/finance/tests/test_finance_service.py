@@ -39,13 +39,20 @@ def test_parse_amount_accepts_cents_and_rejects_the_rest() -> None:
             service.parse_amount(raw)
 
 
-def test_parse_day_rejects_bad_and_future_dates() -> None:
+def test_parse_day_reads_dotted_and_iso_and_rejects_bad_and_future_dates() -> None:
+    assert service.parse_day("02.01.2026") == date(2026, 1, 2)
     assert service.parse_day("2026-01-02") == date(2026, 1, 2)
+    for raw in ["2026/01/02", "31.02.2026", "01.13.2026", "abc"]:
+        with pytest.raises(service.FinanceError):
+            service.parse_day(raw)
+    tomorrow = service.today() + timedelta(days=1)
     with pytest.raises(service.FinanceError):
-        service.parse_day("02.01.2026")
-    tomorrow = (service.today() + timedelta(days=1)).isoformat()
-    with pytest.raises(service.FinanceError):
-        service.parse_day(tomorrow)
+        service.parse_day(service.format_day(tomorrow))
+
+
+def test_format_day_is_dotted_day_first() -> None:
+    assert service.format_day(date(2026, 1, 2)) == "02.01.2026"
+    assert service.read_day(service.format_day(date(2026, 1, 2))) == date(2026, 1, 2)
 
 
 def test_categories_are_stored_lowercase_and_single_spaced() -> None:

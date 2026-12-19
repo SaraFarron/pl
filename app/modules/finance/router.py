@@ -33,6 +33,8 @@ from app.modules.finance.service import FinanceError, NewEntry
 
 router = APIRouter()
 
+MONTH_FORMAT = "%m.%Y"
+
 templates.env.filters["money"] = lambda value: format_amount(f"{value:,.2f}")
 templates.env.filters["pct"] = lambda value: (
     "–" if value is None else format_amount(f"{value:.1f}%")
@@ -58,7 +60,6 @@ def _base_context(db: Session, user: User) -> dict[str, Any]:
     return {
         "default_currency": service.get_default_currency(db, user),
         "currencies": fx.CURRENCIES,
-        "today": service.today().isoformat(),
         "recent": service.recent_transactions(db, user),
     }
 
@@ -67,7 +68,7 @@ def _blank_form(kind: str, currency: str, day: date) -> EntryForm:
     values = {
         "amount": "",
         "currency": currency,
-        "occurred_on": day.isoformat(),
+        "occurred_on": service.format_day(day),
         "category": "",
     }
     return EntryForm(kind=kind, values=values)
@@ -101,7 +102,7 @@ def _parse_month(raw: str | None) -> date | None:
     if raw is None:
         return None
     try:
-        return datetime.strptime(raw, "%Y-%m").date()
+        return datetime.strptime(raw, MONTH_FORMAT).date()
     except ValueError:
         return None
 
@@ -115,10 +116,10 @@ def _period(start: str | None, end: str | None, this_month: date) -> tuple[date,
 
 
 def _presets(this_month: date, earliest: date) -> list[tuple[str, str, str]]:
-    last = this_month.strftime("%Y-%m")
+    last = this_month.strftime(MONTH_FORMAT)
 
     def span(label: str, first: date) -> tuple[str, str, str]:
-        return _(label), first.strftime("%Y-%m"), last
+        return _(label), first.strftime(MONTH_FORMAT), last
 
     return [
         span("3 months", analytics.add_months(this_month, -2)),
@@ -152,8 +153,8 @@ def dashboard(
         {
             "d": data,
             "currency": currency,
-            "start": first.strftime("%Y-%m"),
-            "end": last.strftime("%Y-%m"),
+            "start": first.strftime(MONTH_FORMAT),
+            "end": last.strftime(MONTH_FORMAT),
             "presets": _presets(this_month, earliest),
             # Escape "<" so no category name can close the script tag early.
             "chart_json": chart_json.replace("<", "\\u003c"),
@@ -292,7 +293,6 @@ def _transaction_edit(
             "values": values,
             "error": error,
             "default_currency": service.get_default_currency(db, user),
-            "today": service.today().isoformat(),
         },
     )
 
@@ -300,7 +300,7 @@ def _transaction_edit(
 def _filter_day(raw: str) -> date | None:
     # A filter that does not parse is left off, rather than refusing the page.
     try:
-        return date.fromisoformat(raw) if raw else None
+        return service.read_day(raw) if raw else None
     except ValueError:
         return None
 
@@ -347,7 +347,6 @@ def transactions_list(
             "count": result.count,
             "total": result.total,
             "default_currency": service.get_default_currency(db, user),
-            "today": service.today().isoformat(),
             "filters": raw,
             # The filters without the page, to carry into the page links.
             "query": urlencode(
@@ -385,7 +384,7 @@ def transaction_edit_form(
     transaction = _owned_transaction(db, user, transaction_id)
     values = {
         "kind": transaction.kind,
-        "occurred_on": transaction.occurred_on.isoformat(),
+        "occurred_on": service.format_day(transaction.occurred_on),
         "amount": str(transaction.amount),
         "category": transaction.category,
     }
@@ -593,7 +592,7 @@ def save_settings(
 
 
 def _iso(day: date | None) -> str:
-    return day.isoformat() if day is not None else ""
+    return service.format_day(day) if day is not None else ""
 
 
 def _optional_day(raw: str) -> date | None:
@@ -617,7 +616,7 @@ def _debts_page(
     error: str | None = None,
 ) -> Response:
     default = service.get_default_currency(db, user)
-    today = service.today().isoformat()
+    today = service.format_day(service.today())
     rows = debts.list_debts(db, user)
     blank = {
         "creditor": "",
@@ -634,7 +633,6 @@ def _debts_page(
             "currencies": fx.CURRENCIES,
             "rows": rows,
             "owed": debts.owed_now(rows),
-            "today": today,
             "form": form or blank,
             "error": error,
         },
@@ -644,11 +642,10 @@ def _debts_page(
 def _debt_context(
     db: Session, user: User, debt: Debt, **overrides: Any
 ) -> dict[str, Any]:
-    today = service.today().isoformat()
+    today = service.format_day(service.today())
     context: dict[str, Any] = {
         "debt": debt,
         "default_currency": service.get_default_currency(db, user),
-        "today": today,
         "history": debts.history(db, user, debt),
         "details": {
             "creditor": debt.creditor,

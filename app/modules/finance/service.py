@@ -51,9 +51,24 @@ def parse_amount(raw: str, *, allow_zero: bool = False) -> Decimal:
     return amount
 
 
+DAY_FORMAT = "%d.%m.%Y"
+
+
+def format_day(day: date) -> str:
+    return day.strftime(DAY_FORMAT)
+
+
+def read_day(raw: str) -> date:
+    # Forms show and take dd.mm.yyyy. yyyy-mm-dd is still read, for CSV files.
+    try:
+        return datetime.strptime(raw, DAY_FORMAT).date()
+    except ValueError:
+        return date.fromisoformat(raw)
+
+
 def parse_day(raw: str) -> date:
     try:
-        day = date.fromisoformat(raw)
+        day = read_day(raw)
     except ValueError:
         raise FinanceError(_("Enter a valid date.")) from None
     if day > today():

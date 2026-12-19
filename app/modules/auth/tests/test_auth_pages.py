@@ -256,9 +256,12 @@ def test_nav_offers_sign_out_when_signed_in(
     assert "Sign out" in response.text
     assert 'href="/sign-in"' not in response.text
     assert 'href="/account"' in response.text
+    # Sign-out is a full page load, so the preserved nav does not keep the old state.
+    assert 'action="/sign-out" hx-boost="false"' in response.text
 
 
 def test_every_page_loads_the_nav(client: TestClient) -> None:
     response = client.get("/")
 
     assert 'hx-get="/partials/auth/nav"' in response.text
+    assert 'hx-preserve="true"' in response.text

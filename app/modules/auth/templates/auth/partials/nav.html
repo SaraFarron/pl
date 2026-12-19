@@ -1,7 +1,7 @@
 <nav id="auth-nav" class="flex gap-2">
   {% if user %}
   <a href="/account" class="btn btn-ghost btn-sm">{{ _("Account") }}</a>
-  <form method="post" action="/sign-out" class="inline">
+  <form method="post" action="/sign-out" hx-boost="false" class="inline">
     <button type="submit" class="btn btn-ghost btn-sm">{{ _("Sign out") }}</button>
   </form>
   {% else %}

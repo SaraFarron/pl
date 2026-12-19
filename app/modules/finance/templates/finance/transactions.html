@@ -9,11 +9,11 @@
     <form method="get" action="/transactions" class="card-body grid gap-3 md:grid-cols-6 md:items-end">
       <label class="fieldset">
         <span class="label">{{ _("From") }}</span>
-        <input type="date" name="from" value="{{ filters['from'] }}" max="{{ today }}" class="input w-full">
+        <input type="text" name="from" value="{{ filters['from'] }}" placeholder="dd.mm.yyyy" class="input w-full">
       </label>
       <label class="fieldset">
         <span class="label">{{ _("To") }}</span>
-        <input type="date" name="to" value="{{ filters['to'] }}" class="input w-full">
+        <input type="text" name="to" value="{{ filters['to'] }}" placeholder="dd.mm.yyyy" class="input w-full">
       </label>
       <div class="fieldset md:col-span-2" x-data='{ chosen: {{ filters.category|tojson }} }'>
         <span class="label">{{ _("Categories") }}</span>

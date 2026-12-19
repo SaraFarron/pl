@@ -66,6 +66,20 @@ def test_adding_an_entry_returns_the_form_and_updates_the_recent_list(
     assert stored.amount == Decimal("90.00")
 
 
+def test_entry_date_is_typed_day_first(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    sign_in(client, ana)
+
+    html = client.get("/add").text
+    body = add_via_form(client, occurred_on="05.01.2026")
+
+    assert 'type="text" name="occurred_on"' in html
+    assert 'placeholder="dd.mm.yyyy"' in html
+    assert "Enter a valid date." not in body
+    assert db.scalars(select(Transaction)).one().occurred_on == date(2026, 1, 5)
+
+
 def test_invalid_entry_is_refused_with_a_message(
     client: TestClient, db: Session, ana: User
 ) -> None:
@@ -165,6 +179,17 @@ def test_dashboard_period_falls_back_on_bad_input(
 
     assert response.status_code == 200
     assert 'name="from"' in response.text
+
+
+def test_dashboard_period_is_shown_month_first_as_mm_yyyy(
+    client: TestClient, ana: User
+) -> None:
+    sign_in(client, ana)
+
+    html = client.get("/?from=03.2025&to=02.2026").text
+
+    assert 'name="from" value="03.2025"' in html
+    assert 'name="to" value="02.2026"' in html
 
 
 def test_settings_change_converts_and_reports(
