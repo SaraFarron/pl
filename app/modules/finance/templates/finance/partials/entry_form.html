@@ -27,7 +27,7 @@
     </label>
     <div class="fieldset">
       <span class="label">{{ _("Category") }}</span>
-      {% with kind = form.kind, value = form.values.category %}{% include "finance/partials/category_input.html" %}{% endwith %}
+      {% with uid = form.kind ~ '-category', name = 'category', value = form.values.category, suggest_url = '/transactions/suggest?kind=' ~ form.kind, placeholder = _('Category, e.g. sports'), maxlength = 64, required = True %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
     </div>
     <button type="submit" class="btn btn-primary w-full">{% if form.kind == 'income' %}{{ _("Add income") }}{% else %}{{ _("Add expense") }}{% endif %}</button>
   </form>

@@ -63,7 +63,7 @@ def test_adding_an_entry_returns_the_form_and_updates_the_recent_list(
     assert "Added sports: 100.00 USD = 90.00 EUR" in body
     stored = db.scalars(select(Transaction)).one()
     assert stored.user_id == ana.id
-    assert stored.amount_default == Decimal("90.00")
+    assert stored.amount == Decimal("90.00")
 
 
 def test_invalid_entry_is_refused_with_a_message(
@@ -177,7 +177,8 @@ def test_settings_change_converts_and_reports(
 
     assert "Default currency is now USD" in body
     assert service.get_default_currency(db, ana) == "USD"
-    assert db.scalars(select(Transaction.amount_default)).one() == Decimal("100.00")
+    # The stored 90 EUR converts back to USD at the 1.1 test rate.
+    assert db.scalars(select(Transaction.amount)).one() == Decimal("99.00")
 
 
 def test_settings_refuse_unknown_currency(

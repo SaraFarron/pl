@@ -6,8 +6,52 @@
 <main class="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
   {% include "finance/partials/nav.html" %}
   <section class="card bg-base-100 shadow">
+    <form method="get" action="/transactions" class="card-body grid gap-3 md:grid-cols-6 md:items-end">
+      <label class="fieldset">
+        <span class="label">{{ _("From") }}</span>
+        <input type="date" name="from" value="{{ filters['from'] }}" max="{{ today }}" class="input w-full">
+      </label>
+      <label class="fieldset">
+        <span class="label">{{ _("To") }}</span>
+        <input type="date" name="to" value="{{ filters['to'] }}" class="input w-full">
+      </label>
+      <div class="fieldset md:col-span-2" x-data='{ chosen: {{ filters.category|tojson }} }'>
+        <span class="label">{{ _("Categories") }}</span>
+        <div class="flex flex-wrap gap-1">
+          <template x-for="name in chosen" :key="name">
+            <span class="badge badge-lg gap-1">
+              <input type="hidden" name="category" :value="name">
+              <span x-text="name"></span>
+              <button type="button" class="link no-underline" aria-label="{{ _('Remove') }}"
+                      @click="chosen = chosen.filter((c) => c !== name)">✕</button>
+            </span>
+          </template>
+        </div>
+        {% with uid = 'filter-category', value = '', suggest_url = '/transactions/suggest', placeholder = _('Add a category'), maxlength = 64, required = False, on_pick = "if (!chosen.includes(value)) chosen.push(value);" %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
+      </div>
+      <label class="fieldset">
+        <span class="label">{{ _("Min amount") }}</span>
+        <input type="number" name="min" value="{{ filters.min }}" inputmode="decimal" step="0.01" class="input w-full">
+      </label>
+      <label class="fieldset">
+        <span class="label">{{ _("Max amount") }}</span>
+        <input type="number" name="max" value="{{ filters.max }}" inputmode="decimal" step="0.01" class="input w-full">
+      </label>
+      <div class="flex gap-2 md:col-span-6 md:justify-end">
+        <a href="/transactions" class="btn btn-ghost">{{ _("Clear") }}</a>
+        <button type="submit" class="btn btn-primary">{{ _("Apply") }}</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card bg-base-100 shadow">
     <div class="card-body">
-      <h2 class="card-title">{{ _("Transactions") }}</h2>
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="card-title">{{ _("Transactions") }}</h2>
+        <p class="tabular-nums opacity-70">
+          {{ count }} {{ ngettext("entry", "entries", count) }} · {{ _("Total: {total} {currency}", total=total|money, currency=default_currency) }}
+        </p>
+      </div>
       {% if transactions %}
       <div class="overflow-x-auto">
         <table class="table">
@@ -15,7 +59,6 @@
             <tr>
               <th>{{ _("Date") }}</th>
               <th>{{ _("Category") }}</th>
-              <th class="text-right">{{ _("Amount") }}</th>
               <th class="text-right">{{ default_currency }}</th>
               <th></th>
             </tr>
@@ -28,20 +71,20 @@
       {% if pages > 1 %}
       <div class="join self-center">
         {% if page > 1 %}
-        <a href="/transactions?page={{ page - 1 }}" class="join-item btn">{{ _("Previous") }}</a>
+        <a href="/transactions?{{ query ~ '&' if query }}page={{ page - 1 }}" class="join-item btn">{{ _("Previous") }}</a>
         {% else %}
         <span class="join-item btn btn-disabled">{{ _("Previous") }}</span>
         {% endif %}
         <span class="join-item btn btn-ghost no-animation">{{ _("Page {page} of {pages}", page=page, pages=pages) }}</span>
         {% if page < pages %}
-        <a href="/transactions?page={{ page + 1 }}" class="join-item btn">{{ _("Next") }}</a>
+        <a href="/transactions?{{ query ~ '&' if query }}page={{ page + 1 }}" class="join-item btn">{{ _("Next") }}</a>
         {% else %}
         <span class="join-item btn btn-disabled">{{ _("Next") }}</span>
         {% endif %}
       </div>
       {% endif %}
       {% else %}
-      <p class="opacity-70">{{ _("No entries yet.") }}</p>
+      <p class="opacity-70">{{ _("No entries match these filters.") if query else _("No entries yet.") }}</p>
       {% endif %}
     </div>
   </section>

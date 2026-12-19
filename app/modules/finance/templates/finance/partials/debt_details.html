@@ -5,10 +5,10 @@
     {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
     {% if message %}<div role="status" class="alert alert-success">{{ message }}</div>{% endif %}
     <div class="grid gap-4 md:grid-cols-3">
-      <label class="fieldset md:col-span-3">
+      <div class="fieldset md:col-span-3">
         <span class="label">{{ _("Creditor or name") }}</span>
-        <input type="text" name="creditor" value="{{ details.creditor }}" maxlength="120" required class="input w-full">
-      </label>
+        {% with uid = 'creditor', name = 'creditor', value = details.creditor, suggest_url = '/debts/suggest', placeholder = '', maxlength = 120, required = True %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
+      </div>
       <label class="fieldset">
         <span class="label">{{ _("Opened on") }}</span>
         <input type="date" name="opened_on" value="{{ details.opened_on }}" max="{{ today }}" class="input w-full">

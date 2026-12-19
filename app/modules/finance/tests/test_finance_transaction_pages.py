@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.auth.deps import SESSION_COOKIE
@@ -26,7 +27,7 @@ def make_transaction(
     *,
     kind: str = "expense",
     amount: Decimal = Decimal(100),
-    currency: str = "USD",
+    currency: str = "EUR",
     occurred_on: date = JAN,
     category: str = "food",
 ) -> Transaction:
@@ -47,11 +48,14 @@ def edit_data(transaction: Transaction, **changes: str) -> dict[str, str]:
         "kind": transaction.kind,
         "occurred_on": transaction.occurred_on.isoformat(),
         "amount": str(transaction.amount),
-        "currency": transaction.currency,
         "category": transaction.category,
     }
     data.update(changes)
     return data
+
+
+def row_ids(html: str) -> list[str]:
+    return [part.split('"', 1)[0] for part in html.split('id="transaction-')[1:]]
 
 
 def test_transaction_pages_refuse_anonymous_users(client: TestClient) -> None:
@@ -82,6 +86,31 @@ def test_list_shows_only_the_callers_transactions_newest_first(
     assert html.index(">newer<") < html.index(">older<")
 
 
+def test_list_shows_one_amount_in_the_default_currency(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    make_transaction(db, ana, amount=Decimal(100), currency="USD")
+    sign_in(client, ana)
+
+    html = client.get("/transactions").text
+
+    # 100 USD is stored as 90 EUR, and the original currency is not shown.
+    assert "-90.00" in html
+    assert "USD" not in html
+
+
+def test_each_row_has_edit_and_delete_buttons(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    transaction = make_transaction(db, ana)
+    sign_in(client, ana)
+
+    html = client.get("/transactions").text
+
+    assert f'hx-get="/transactions/{transaction.id}/edit"' in html
+    assert f'hx-delete="/transactions/{transaction.id}"' in html
+
+
 def test_list_pages_fifty_rows(client: TestClient, db: Session, ana: User) -> None:
     # EUR is the default currency, so saving these needs no rate request.
     service.add_entries(
@@ -104,11 +133,11 @@ def test_list_pages_fifty_rows(client: TestClient, db: Session, ana: User) -> No
     last = client.get("/transactions?page=2").text
     past_the_end = client.get("/transactions?page=9").text
 
-    assert first.count('id="transaction-') == 50
+    assert len(row_ids(first)) == 50
     assert "Page 1 of 2" in first
-    assert last.count('id="transaction-') == 1
+    assert len(row_ids(last)) == 1
     assert "Page 2 of 2" in last
-    assert past_the_end.count('id="transaction-') == 1
+    assert len(row_ids(past_the_end)) == 1
 
 
 def test_edit_form_holds_the_saved_values_and_cancel_restores_the_row(
@@ -121,17 +150,44 @@ def test_edit_form_holds_the_saved_values_and_cancel_restores_the_row(
     row = client.get(f"/transactions/{transaction.id}", headers=HTMX).text
 
     assert f'hx-post="/transactions/{transaction.id}"' in form
-    assert f'hx-delete="/transactions/{transaction.id}"' in form
-    assert 'name="category" value="food"' in form
+    assert 'name="category" type="text" value="food"' in form
     assert 'name="amount" value="12.50"' in form
+    assert "Amount (EUR)" in form
+    assert 'name="currency"' not in form
     assert f'id="transaction-{transaction.id}"' in row
     assert "<form" not in row
 
 
-def test_saving_an_edit_updates_the_row_and_its_converted_amount(
+def test_category_in_the_edit_row_autocompletes_like_the_add_page(
     client: TestClient, db: Session, ana: User
 ) -> None:
-    transaction = make_transaction(db, ana, amount=Decimal(100), currency="USD")
+    transaction = make_transaction(db, ana, kind="income", category="salary")
+    sign_in(client, ana)
+
+    form = client.get(f"/transactions/{transaction.id}/edit", headers=HTMX).text
+
+    assert f'id="transaction-{transaction.id}-category"' in form
+    assert f'id="transaction-{transaction.id}-category-suggestions"' in form
+    assert 'hx-get="/transactions/suggest?kind=income"' in form
+
+
+def test_suggestions_without_a_kind_cover_both_kinds(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    make_transaction(db, ana, category="sports")
+    make_transaction(db, ana, kind="income", category="salary")
+    sign_in(client, ana)
+
+    html = client.get("/transactions/suggest?category=s").text
+
+    assert "sports" in html and "salary" in html
+    assert client.get("/transactions/suggest?kind=gift").status_code == 400
+
+
+def test_saving_an_edit_updates_the_row(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    transaction = make_transaction(db, ana, amount=Decimal(100))
     sign_in(client, ana)
 
     body = client.post(
@@ -145,51 +201,31 @@ def test_saving_an_edit_updates_the_row_and_its_converted_amount(
     db.refresh(transaction)
     assert transaction.amount == Decimal("50.00")
     assert transaction.category == "sports"
-    # The USD rate is 0.9 in the test fixture, so 50 USD is 45 EUR.
-    assert transaction.amount_default == Decimal("45.00")
 
 
-def test_changing_the_date_or_currency_fetches_that_rate(
-    client: TestClient, db: Session, ana: User
-) -> None:
-    transaction = make_transaction(db, ana, amount=Decimal(50), currency="USD")
-    sign_in(client, ana)
-
-    client.post(
-        f"/transactions/{transaction.id}",
-        data=edit_data(transaction, currency="GBP", occurred_on="2026-01-29"),
-        headers=HTMX,
-    )
-
-    db.refresh(transaction)
-    assert transaction.currency == "GBP"
-    assert transaction.occurred_on == date(2026, 1, 29)
-    # The GBP rate is 1.2 in the test fixture, so 50 GBP is 60 EUR.
-    assert transaction.rate == Decimal("1.2")
-    assert transaction.amount_default == Decimal("60.00")
-
-
-def test_edits_that_keep_the_date_and_currency_keep_the_stored_rate(
+def test_edits_never_fetch_a_rate(
     client: TestClient, db: Session, ana: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    transaction = make_transaction(db, ana, amount=Decimal(100), currency="USD")
+    transaction = make_transaction(db, ana, amount=Decimal(100))
     sign_in(client, ana)
 
     def refuse_fetch(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the rate should not be fetched again")
+        raise AssertionError("an edit should not fetch a rate")
 
-    # The rate service is down, so any fetch would fail the edit.
+    # The rate service is down. Changing the date must still save.
     monkeypatch.setattr(fx, "rates_for", refuse_fetch)
+    monkeypatch.setattr(fx, "get_rate", refuse_fetch)
     body = client.post(
         f"/transactions/{transaction.id}",
-        data=edit_data(transaction, amount="40", category="travel"),
+        data=edit_data(transaction, occurred_on="2026-01-29", category="travel"),
         headers=HTMX,
     ).text
 
     assert f'id="transaction-{transaction.id}"' in body
     db.refresh(transaction)
+    assert transaction.occurred_on == date(2026, 1, 29)
     assert transaction.category == "travel"
-    assert transaction.amount_default == Decimal("36.00")
+    assert transaction.amount == Decimal("100.00")
 
 
 @pytest.mark.parametrize(
@@ -223,6 +259,17 @@ def test_invalid_edit_keeps_the_form_open_and_changes_nothing(
     assert transaction.category == "food"
 
 
+def test_delete_removes_the_row(client: TestClient, db: Session, ana: User) -> None:
+    transaction = make_transaction(db, ana)
+    sign_in(client, ana)
+
+    response = client.delete(f"/transactions/{transaction.id}", headers=HTMX)
+
+    assert response.status_code == 200
+    assert response.text == ""
+    assert db.scalars(select(Transaction)).all() == []
+
+
 def test_other_users_transactions_are_not_found(
     client: TestClient, db: Session, ana: User, ben: User
 ) -> None:
@@ -239,5 +286,121 @@ def test_other_users_transactions_are_not_found(
         headers=HTMX,
     )
     assert response.status_code == 404
+    assert client.delete(f"/transactions/{theirs.id}", headers=HTMX).status_code == 404
     db.refresh(theirs)
     assert theirs.category == "food"
+
+
+def test_filter_by_date_range(client: TestClient, db: Session, ana: User) -> None:
+    make_transaction(db, ana, category="jan", occurred_on=date(2026, 1, 10))
+    make_transaction(db, ana, category="feb", occurred_on=date(2026, 2, 10))
+    make_transaction(db, ana, category="mar", occurred_on=date(2026, 3, 10))
+    sign_in(client, ana)
+
+    html = client.get("/transactions?from=2026-02-01&to=2026-02-28").text
+
+    assert len(row_ids(html)) == 1
+    assert ">feb<" in html and ">jan<" not in html and ">mar<" not in html
+
+
+def test_filter_by_categories_matches_any_of_the_chosen_names(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    make_transaction(db, ana, category="sports gear")
+    make_transaction(db, ana, category="sports")
+    make_transaction(db, ana, category="food")
+    make_transaction(db, ana, category="travel")
+    sign_in(client, ana)
+
+    html = client.get("/transactions?category=SPORTS&category=food").text
+
+    # Exact names, so "sports gear" is left out. The chosen names come back as chips.
+    assert len(row_ids(html)) == 2
+    assert ">sports<" in html and ">food<" in html
+    assert ">sports gear<" not in html and ">travel<" not in html
+    assert 'chosen: ["sports", "food"]' in html
+
+
+def test_category_chips_are_escaped_in_the_page(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    make_transaction(db, ana, category="a'b")
+    sign_in(client, ana)
+
+    html = client.get("/transactions?category=a%27b").text
+
+    assert 'chosen: ["a\'b"]' not in html
+    assert "\\u0027" in html
+
+
+def test_filter_by_amount_range(client: TestClient, db: Session, ana: User) -> None:
+    make_transaction(db, ana, amount=Decimal(10), category="small")
+    make_transaction(db, ana, amount=Decimal(50), category="middle")
+    make_transaction(db, ana, amount=Decimal(100), category="large")
+    sign_in(client, ana)
+
+    html = client.get("/transactions?min=20&max=60").text
+
+    assert ">middle<" in html
+    assert ">small<" not in html and ">large<" not in html
+
+
+def test_total_and_count_cover_every_match_not_just_the_page(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    make_transaction(db, ana, amount=Decimal(10), category="a")
+    make_transaction(db, ana, amount=Decimal(20), category="a")
+    make_transaction(db, ana, amount=Decimal(500), category="b")
+    sign_in(client, ana)
+
+    html = client.get("/transactions?category=a").text
+
+    assert "2 entries" in html
+    assert "Total: 30.00 EUR" in html
+
+
+def test_no_matches_says_so(client: TestClient, db: Session, ana: User) -> None:
+    make_transaction(db, ana, category="food")
+    sign_in(client, ana)
+
+    html = client.get("/transactions?category=zzz").text
+
+    assert "0 entries" in html
+    assert "No entries match these filters." in html
+
+
+def test_unparseable_filters_are_ignored(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    make_transaction(db, ana, category="food")
+    sign_in(client, ana)
+
+    html = client.get("/transactions?min=abc&from=yesterday").text
+
+    assert len(row_ids(html)) == 1
+
+
+def test_pagination_keeps_the_filters(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    service.add_entries(
+        db,
+        ana,
+        [
+            NewEntry(
+                kind="expense",
+                amount=Decimal(1),
+                currency="EUR",
+                occurred_on=JAN - timedelta(days=offset),
+                category="item",
+            )
+            for offset in range(51)
+        ],
+    )
+    sign_in(client, ana)
+
+    html = client.get("/transactions?category=item").text
+
+    assert 'href="/transactions?category=item&amp;page=2"' in html
+    assert 'autocomplete="off"' in html
+    assert 'hx-get="/transactions/suggest"' in html

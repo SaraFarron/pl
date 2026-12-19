@@ -56,10 +56,10 @@
       <p class="text-sm opacity-70">{{ _("Records what you owe on a date. A debt is not an income or an expense, so the dashboard and categories do not change.") }}</p>
       {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
       <div class="grid gap-4 md:grid-cols-2">
-        <label class="fieldset">
+        <div class="fieldset">
           <span class="label">{{ _("Creditor or name") }}</span>
-          <input type="text" name="creditor" value="{{ form.creditor }}" maxlength="120" required class="input w-full">
-        </label>
+          {% with uid = 'creditor', name = 'creditor', value = form.creditor, suggest_url = '/debts/suggest', placeholder = '', maxlength = 120, required = True %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
+        </div>
         <label class="fieldset">
           <span class="label">{{ _("Currency") }}</span>
           <select name="currency" class="select w-full">

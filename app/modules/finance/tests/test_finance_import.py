@@ -142,7 +142,7 @@ def test_save_adds_every_row_that_is_not_skipped(
     assert "Imported 1 entry." in body
     assert 'hx-swap-oob="true"' in body
     stored = db.scalars(select(Transaction)).all()
-    assert [(t.user_id, t.category, t.amount_default) for t in stored] == [
+    assert [(t.user_id, t.category, t.amount) for t in stored] == [
         (ana.id, "food", Decimal("11.25"))
     ]
 
@@ -221,6 +221,26 @@ def test_preview_flags_rows_the_user_already_has(
     assert body.count("Already in your data") == 1
 
 
+def test_duplicates_compare_the_converted_amount(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    # 100 USD is saved as 90 EUR, so a 90 EUR row in the file is the same entry.
+    service.add_transaction(
+        db,
+        ana,
+        kind="expense",
+        amount=Decimal("100"),
+        currency="USD",
+        occurred_on=date(2025, 3, 2),
+        category="food",
+    )
+    sign_in(client, ana)
+
+    body = upload(client, HEADER + "2025-03-02,expense,100,USD,food\n")
+
+    assert "1 already in your data" in body
+
+
 def test_duplicates_only_count_the_callers_own_entries(
     client: TestClient, db: Session, ana: User, ben: User
 ) -> None:
@@ -256,11 +276,16 @@ def test_flagging_duplicates_is_one_query_however_many_rows(
 
     event.listen(engine, "before_cursor_execute", record)
     try:
-        service.saved_keys(db, ana, entries)
+        service.already_saved(db, ana, entries)
     finally:
         event.remove(engine, "before_cursor_execute", record)
 
-    assert len([s for s in statements if s.lstrip().upper().startswith("SELECT")]) == 1
+    selects = [
+        s
+        for s in statements
+        if s.lstrip().upper().startswith("SELECT") and "finance_transactions" in s
+    ]
+    assert len(selects) == 1
 
 
 def test_saving_many_rows_fetches_each_currency_once(

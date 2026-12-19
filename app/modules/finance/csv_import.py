@@ -124,9 +124,10 @@ def check_rows(rows: list[ImportRow]) -> None:
 
 
 def flag_duplicates(db: Session, user: User, rows: list[ImportRow]) -> None:
-    """Mark the rows the user already has saved. One query for all of them."""
-    saved = service.saved_keys(
-        db, user, [row.entry for row in rows if row.entry is not None]
-    )
+    """Mark the rows the user already has saved. Raises FinanceError if rates fail."""
     for row in rows:
-        row.duplicate = row.entry is not None and service.entry_key(row.entry) in saved
+        row.duplicate = False
+    checked = [(row, row.entry) for row in rows if row.entry is not None]
+    saved = service.already_saved(db, user, [entry for _row, entry in checked])
+    for (row, _entry), duplicate in zip(checked, saved, strict=True):
+        row.duplicate = duplicate

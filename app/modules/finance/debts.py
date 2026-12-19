@@ -7,7 +7,7 @@ categories and charts do not change when debts do.
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.i18n import gettext as _
@@ -17,6 +17,7 @@ from app.modules.finance.models import Debt, DebtBalance
 from app.modules.finance.service import FinanceError
 
 MAX_CREDITOR_LENGTH = 120
+SUGGESTION_LIMIT = 8
 CENT = Decimal("0.01")
 SOURCE_MANUAL = "manual"
 SOURCE_LEGACY = "legacy-import"
@@ -31,6 +32,22 @@ def normalize_creditor(raw: str) -> str:
             _("Keep the name under {limit} characters.", limit=MAX_CREDITOR_LENGTH)
         )
     return name
+
+
+def suggest_creditors(db: Session, user: User, typed: str) -> list[str]:
+    """The user's creditor names that start with what was typed, most used first."""
+    prefix = " ".join(typed.split()).lower()
+    query = select(Debt.creditor).where(Debt.user_id == user.id)
+    if prefix:
+        query = query.where(
+            func.lower(Debt.creditor).startswith(prefix, autoescape=True)
+        )
+    query = (
+        query.group_by(Debt.creditor)
+        .order_by(func.count().desc(), Debt.creditor)
+        .limit(SUGGESTION_LIMIT)
+    )
+    return list(db.scalars(query))
 
 
 def price(

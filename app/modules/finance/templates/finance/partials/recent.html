@@ -8,12 +8,12 @@
         <div class="min-w-0">
           <p class="truncate font-medium">{{ t.category }}</p>
           <p class="text-sm opacity-70">
-            {{ t.occurred_on.isoformat() }}{% if t.currency != default_currency %} · {{ t.amount|money }} {{ t.currency }}{% endif %}
+            {{ t.occurred_on.isoformat() }}
           </p>
         </div>
         <div class="flex items-center gap-2">
           <span class="tabular-nums {{ 'text-success' if t.kind == 'income' else 'text-error' }}">
-            {{ '+' if t.kind == 'income' else '-' }}{{ t.amount_default|money }} {{ default_currency }}
+            {{ '+' if t.kind == 'income' else '-' }}{{ t.amount|money }} {{ default_currency }}
           </span>
           <button type="button" hx-delete="/transactions/{{ t.id }}" hx-target="#transaction-{{ t.id }}" hx-swap="outerHTML"
                   hx-confirm="{{ _('Delete this entry?') }}" class="btn btn-ghost btn-xs" aria-label="{{ _('Delete {name}', name=t.category) }}">✕</button>

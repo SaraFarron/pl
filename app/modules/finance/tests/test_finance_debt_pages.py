@@ -267,3 +267,33 @@ def test_debts_leave_the_dashboard_unchanged(
     assert "hidden-debt" not in after
     assert before == after
     assert db.scalars(select(Transaction)).all() == []
+
+
+def test_creditor_suggestions_match_the_prefix_most_used_first(
+    client: TestClient, db: Session, ana: User, ben: User
+) -> None:
+    make_debt(db, ana, creditor="alpha")
+    make_debt(db, ana, creditor="alfa")
+    make_debt(db, ana, creditor="alfa")
+    make_debt(db, ben, creditor="alder")
+    sign_in(client, ana)
+
+    html = client.get("/debts/suggest?creditor=AL").text
+
+    assert html.index(">alfa<") < html.index(">alpha<")
+    assert "alder" not in html
+
+
+def test_creditor_suggestions_refuse_anonymous_users(client: TestClient) -> None:
+    response = client.get("/debts/suggest?creditor=a", headers=HTMX)
+
+    assert response.status_code == 401
+    assert response.headers["HX-Redirect"] == "/sign-in"
+
+
+def test_debts_page_autocompletes_the_creditor(client: TestClient, ana: User) -> None:
+    sign_in(client, ana)
+
+    html = client.get("/debts").text
+
+    assert 'hx-get="/debts/suggest"' in html

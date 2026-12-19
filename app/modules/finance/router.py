@@ -2,7 +2,9 @@ import json
 import math
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import (
     APIRouter,
@@ -80,15 +82,17 @@ def _entry_result(
     )
 
 
-def _added_message(transaction: Transaction, default: str) -> str:
+def _added_message(
+    category: str, entered: Decimal, currency: str, converted: Decimal, default: str
+) -> str:
     message = _(
         "Added {category}: {amount} {currency}",
-        category=transaction.category,
-        amount=transaction.amount,
-        currency=transaction.currency,
+        category=category,
+        amount=f"{entered:.2f}",
+        currency=currency,
     )
-    if transaction.currency != default:
-        message += f" = {transaction.amount_default} {default}"
+    if currency != default:
+        message += f" = {converted:.2f} {default}"
     return message
 
 
@@ -194,11 +198,12 @@ def add_transaction(
     }
     context = _base_context(db, user)
     try:
+        entered = service.parse_amount(amount)
         transaction = service.add_transaction(
             db,
             user,
             kind=kind,
-            amount=service.parse_amount(amount),
+            amount=entered,
             currency=currency,
             occurred_on=service.parse_day(occurred_on),
             category=category,
@@ -208,7 +213,13 @@ def add_transaction(
     else:
         # Keep the currency and date, so several entries in a row need less typing.
         kept = {**values, "amount": "", "category": ""}
-        message = _added_message(transaction, context["default_currency"])
+        message = _added_message(
+            transaction.category,
+            entered,
+            currency,
+            transaction.amount,
+            context["default_currency"],
+        )
         form = EntryForm(kind=kind, values=kept, message=message)
         context["recent"] = service.recent_transactions(db, user)
     return _entry_result(request, form, context)
@@ -219,12 +230,12 @@ def suggest_categories(
     request: Request,
     db: DbSession,
     user: CurrentUser,
-    kind: str,
+    kind: str = "",
     category: str = "",
 ) -> Response:
     if user is None:
         return _sign_in_required(request)
-    if kind not in service.KINDS:
+    if kind and kind not in service.KINDS:
         raise HTTPException(status_code=400, detail=_("Unknown kind."))
     names = service.suggest_categories(db, user, kind, category)
     return templates.TemplateResponse(
@@ -279,10 +290,25 @@ def _transaction_edit(
             "transaction": transaction,
             "values": values,
             "error": error,
-            "currencies": fx.CURRENCIES,
+            "default_currency": service.get_default_currency(db, user),
             "today": service.today().isoformat(),
         },
     )
+
+
+def _filter_day(raw: str) -> date | None:
+    # A filter that does not parse is left off, rather than refusing the page.
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _filter_amount(raw: str) -> Decimal | None:
+    try:
+        return service.parse_amount(raw, allow_zero=True) if raw else None
+    except FinanceError:
+        return None
 
 
 @router.get("/transactions", response_class=HTMLResponse, response_model=None)
@@ -291,18 +317,41 @@ def transactions_list(
     db: DbSession,
     user: CurrentUser,
     page: Annotated[int, Query(ge=1)] = 1,
+    start: Annotated[str, Query(alias="from")] = "",
+    end: Annotated[str, Query(alias="to")] = "",
+    category: Annotated[list[str] | None, Query()] = None,
+    low: Annotated[str, Query(alias="min")] = "",
+    high: Annotated[str, Query(alias="max")] = "",
 ) -> Response:
     if user is None:
         return RedirectResponse("/sign-in", status_code=303)
-    rows, current, pages = service.transactions_page(db, user, page)
+    names = [service.normalize_category(name) for name in category or []]
+    chosen = [name for name in names if name]
+    found = service.TransactionFilter(
+        start=_filter_day(start),
+        end=_filter_day(end),
+        categories=tuple(chosen),
+        low=_filter_amount(low),
+        high=_filter_amount(high),
+    )
+    result = service.transactions_page(db, user, page, found)
+    raw = {"from": start, "to": end, "category": chosen, "min": low, "max": high}
     return templates.TemplateResponse(
         request,
         "finance/transactions.html",
         {
-            "transactions": rows,
-            "page": current,
-            "pages": pages,
+            "transactions": result.rows,
+            "page": result.page,
+            "pages": result.pages,
+            "count": result.count,
+            "total": result.total,
             "default_currency": service.get_default_currency(db, user),
+            "today": service.today().isoformat(),
+            "filters": raw,
+            # The filters without the page, to carry into the page links.
+            "query": urlencode(
+                {key: value for key, value in raw.items() if value}, doseq=True
+            ),
         },
     )
 
@@ -337,7 +386,6 @@ def transaction_edit_form(
         "kind": transaction.kind,
         "occurred_on": transaction.occurred_on.isoformat(),
         "amount": str(transaction.amount),
-        "currency": transaction.currency,
         "category": transaction.category,
     }
     return _transaction_edit(request, db, user, transaction, values)
@@ -356,7 +404,6 @@ def save_transaction(
     kind: Annotated[str, Form()] = "",
     occurred_on: Annotated[str, Form()] = "",
     amount: Annotated[str, Form()] = "",
-    currency: Annotated[str, Form()] = "",
     category: Annotated[str, Form()] = "",
 ) -> Response:
     if user is None:
@@ -366,7 +413,6 @@ def save_transaction(
         "kind": kind,
         "occurred_on": occurred_on,
         "amount": amount,
-        "currency": currency,
         "category": category,
     }
     try:
@@ -376,7 +422,6 @@ def save_transaction(
             transaction,
             kind=kind,
             amount=service.parse_amount(amount),
-            currency=currency,
             occurred_on=service.parse_day(occurred_on),
             category=category,
         )
@@ -423,7 +468,10 @@ def preview_import(
     except FinanceError as exc:
         return _import_preview(request, [], error=str(exc))
     csv_import.check_rows(rows)
-    csv_import.flag_duplicates(db, user, rows)
+    try:
+        csv_import.flag_duplicates(db, user, rows)
+    except FinanceError as exc:
+        return _import_preview(request, rows, error=str(exc))
     return _import_preview(request, rows)
 
 
@@ -438,7 +486,10 @@ async def save_import(request: Request, db: DbSession, user: CurrentUser) -> Res
     except FinanceError as exc:
         return _import_preview(request, [], error=str(exc))
     csv_import.check_rows(rows)
-    csv_import.flag_duplicates(db, user, rows)
+    try:
+        csv_import.flag_duplicates(db, user, rows)
+    except FinanceError as exc:
+        return _import_preview(request, rows, error=str(exc))
     if any(row.error is not None for row in rows):
         return _import_preview(
             request, rows, error=_("Fix or skip the highlighted rows, then save again.")
@@ -651,6 +702,19 @@ def create_debt(
     except FinanceError as exc:
         return _debts_page(request, db, user, form=form, error=str(exc))
     return RedirectResponse(f"/debts/{debt.id}", status_code=303)
+
+
+@router.get("/debts/suggest", response_class=HTMLResponse, response_model=None)
+def suggest_creditors(
+    request: Request, db: DbSession, user: CurrentUser, creditor: str = ""
+) -> Response:
+    # Before /debts/{debt_id}, which would otherwise match "suggest".
+    if user is None:
+        return _sign_in_required(request)
+    names = debts.suggest_creditors(db, user, creditor)
+    return templates.TemplateResponse(
+        request, "finance/partials/suggestions.html", {"names": names}
+    )
 
 
 @router.get("/debts/{debt_id}", response_class=HTMLResponse, response_model=None)

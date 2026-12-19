@@ -1,9 +1,10 @@
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.core.i18n import gettext as _
@@ -77,7 +78,8 @@ def get_default_currency(db: Session, user: User) -> str:
 
 def set_default_currency(db: Session, user: User, raw_currency: str) -> None:
     currency = validate_currency(raw_currency)
-    if currency == get_default_currency(db, user):
+    previous = get_default_currency(db, user)
+    if currency == previous:
         return
     rows = list(db.scalars(select(Transaction).where(Transaction.user_id == user.id)))
     balances = list(
@@ -87,9 +89,10 @@ def set_default_currency(db: Session, user: User, raw_currency: str) -> None:
         db.execute(select(Debt.id, Debt.currency).where(Debt.user_id == user.id)).all()
     )
     # Fetch every rate before changing a row, so a failed fetch changes nothing.
+    # Transactions are stored in the old default currency, so they convert from it.
     try:
         row_rates = fx.rates_for(
-            ((row.occurred_on, row.currency) for row in rows), currency
+            ((row.occurred_on, previous) for row in rows), currency
         )
         balance_rates = fx.rates_for(
             ((balance.as_of, debt_currencies[balance.debt_id]) for balance in balances),
@@ -98,8 +101,7 @@ def set_default_currency(db: Session, user: User, raw_currency: str) -> None:
     except fx.FxError as exc:
         raise FinanceError(str(exc)) from exc
     for row in rows:
-        row.rate = row_rates[(row.occurred_on, row.currency)]
-        row.amount_default = _convert(row.amount, row.rate)
+        row.amount = _convert(row.amount, row_rates[(row.occurred_on, previous)])
     for balance in balances:
         balance.rate = balance_rates[(balance.as_of, debt_currencies[balance.debt_id])]
         balance.amount_default = _convert(balance.amount, balance.rate)
@@ -148,11 +150,12 @@ def check_entry(
     )
 
 
-def add_entries(db: Session, user: User, entries: list[NewEntry]) -> list[Transaction]:
-    """Save entries in batches, with one commit at the end.
+def converted_amounts(
+    db: Session, user: User, entries: Sequence[NewEntry]
+) -> list[Decimal]:
+    """Each entry's amount in the default currency, at the rate for its date.
 
-    Rates are fetched first, in one request per currency. If a fetch fails,
-    nothing is saved.
+    Rates come in one request per currency. A failed request raises FinanceError.
     """
     default = get_default_currency(db, user)
     try:
@@ -161,20 +164,28 @@ def add_entries(db: Session, user: User, entries: list[NewEntry]) -> list[Transa
         )
     except fx.FxError as exc:
         raise FinanceError(str(exc)) from exc
+    return [
+        _convert(entry.amount, rates[(entry.occurred_on, entry.currency)])
+        for entry in entries
+    ]
+
+
+def add_entries(db: Session, user: User, entries: list[NewEntry]) -> list[Transaction]:
+    """Save entries in batches, with one commit at the end.
+
+    Rates are fetched first, in one request per currency. If a fetch fails,
+    nothing is saved.
+    """
+    amounts = converted_amounts(db, user, entries)
     transactions = [
         Transaction(
             user_id=user.id,
             kind=entry.kind,
             occurred_on=entry.occurred_on,
-            amount=entry.amount,
-            currency=entry.currency,
-            rate=rates[(entry.occurred_on, entry.currency)],
-            amount_default=_convert(
-                entry.amount, rates[(entry.occurred_on, entry.currency)]
-            ),
+            amount=amount,
             category=entry.category,
         )
-        for entry in entries
+        for entry, amount in zip(entries, amounts, strict=True)
     ]
     for start in range(0, len(transactions), BATCH_SIZE):
         db.add_all(transactions[start : start + BATCH_SIZE])
@@ -183,35 +194,33 @@ def add_entries(db: Session, user: User, entries: list[NewEntry]) -> list[Transa
     return transactions
 
 
-EntryKey = tuple[date, str, Decimal, str, str]
+def already_saved(db: Session, user: User, entries: list[NewEntry]) -> list[bool]:
+    """For each entry, whether the user already has the same one saved.
 
-
-def entry_key(entry: NewEntry) -> EntryKey:
-    return (entry.occurred_on, entry.kind, entry.amount, entry.currency, entry.category)
-
-
-def saved_keys(db: Session, user: User, entries: list[NewEntry]) -> set[EntryKey]:
-    """Which of `entries` the user already has saved. One query for all."""
+    An entry matches on its date, kind, converted amount and category. One query.
+    """
     if not entries:
-        return set()
+        return []
+    amounts = converted_amounts(db, user, entries)
     days = [entry.occurred_on for entry in entries]
-    saved = db.execute(
-        select(
-            Transaction.occurred_on,
-            Transaction.kind,
-            Transaction.amount,
-            Transaction.currency,
-            Transaction.category,
-        ).where(
-            Transaction.user_id == user.id,
-            Transaction.occurred_on.between(min(days), max(days)),
+    saved = {
+        tuple(row)
+        for row in db.execute(
+            select(
+                Transaction.occurred_on,
+                Transaction.kind,
+                Transaction.amount,
+                Transaction.category,
+            ).where(
+                Transaction.user_id == user.id,
+                Transaction.occurred_on.between(min(days), max(days)),
+            )
         )
-    )
-    existing = {
-        (d, kind, amount, currency, category)
-        for d, kind, amount, currency, category in saved
     }
-    return existing & {entry_key(entry) for entry in entries}
+    return [
+        (entry.occurred_on, entry.kind, amount, entry.category) in saved
+        for entry, amount in zip(entries, amounts, strict=True)
+    ]
 
 
 def add_transaction(
@@ -236,14 +245,15 @@ def add_transaction(
 
 
 def suggest_categories(db: Session, user: User, kind: str, typed: str) -> list[str]:
-    """The user's own categories of this kind that start with what was typed.
+    """The user's own categories that start with what was typed, most used first.
 
-    The most used come first. An empty prefix returns the most used categories.
+    `kind` limits them to income or expense. An empty `kind` allows both. An empty
+    prefix returns the most used categories.
     """
     prefix = normalize_category(typed)
-    query = select(Transaction.category).where(
-        Transaction.user_id == user.id, Transaction.kind == kind
-    )
+    query = select(Transaction.category).where(Transaction.user_id == user.id)
+    if kind:
+        query = query.where(Transaction.kind == kind)
     if prefix:
         query = query.where(Transaction.category.startswith(prefix, autoescape=True))
     query = (
@@ -260,7 +270,7 @@ def list_entries(db: Session, user: User) -> list[analytics.Entry]:
             Transaction.occurred_on,
             Transaction.kind,
             Transaction.category,
-            Transaction.amount_default,
+            Transaction.amount,
         ).where(Transaction.user_id == user.id)
     )
     return [analytics.Entry(*row) for row in rows]
@@ -284,27 +294,71 @@ def get_transaction(db: Session, user: User, transaction_id: int) -> Transaction
     )
 
 
-def transactions_page(
-    db: Session, user: User, page: int
-) -> tuple[list[Transaction], int, int]:
-    """One page of the user's transactions, newest first.
+@dataclass(frozen=True)
+class TransactionFilter:
+    """Which transactions the page lists. An empty field does not filter."""
 
-    Returns the rows, the page shown (the last one if `page` is past the end),
-    and the page count.
-    """
-    total = db.scalar(
-        select(func.count(Transaction.id)).where(Transaction.user_id == user.id)
-    )
-    pages = max(1, math.ceil((total or 0) / TRANSACTIONS_PAGE_SIZE))
+    start: date | None = None
+    end: date | None = None
+    # Any of these categories. Each is matched exactly, after normalizing it.
+    categories: tuple[str, ...] = ()
+    low: Decimal | None = None
+    high: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class TransactionsPage:
+    rows: list[Transaction]
+    # The page shown: the last one if the requested page is past the end.
+    page: int
+    pages: int
+    # Every transaction that matches the filter, not only this page.
+    count: int
+    total: Decimal
+
+
+def _matching(user: User, found: TransactionFilter) -> list[ColumnElement[bool]]:
+    clauses: list[ColumnElement[bool]] = [Transaction.user_id == user.id]
+    if found.start is not None:
+        clauses.append(Transaction.occurred_on >= found.start)
+    if found.end is not None:
+        clauses.append(Transaction.occurred_on <= found.end)
+    names = {normalize_category(name) for name in found.categories} - {""}
+    if names:
+        clauses.append(Transaction.category.in_(sorted(names)))
+    if found.low is not None:
+        clauses.append(Transaction.amount >= found.low)
+    if found.high is not None:
+        clauses.append(Transaction.amount <= found.high)
+    return clauses
+
+
+def transactions_page(
+    db: Session, user: User, page: int, found: TransactionFilter
+) -> TransactionsPage:
+    """One page of the user's matching transactions, newest first, and their total."""
+    clauses = _matching(user, found)
+    count, total = db.execute(
+        select(
+            func.count(Transaction.id), func.coalesce(func.sum(Transaction.amount), 0)
+        ).where(*clauses)
+    ).one()
+    pages = max(1, math.ceil(count / TRANSACTIONS_PAGE_SIZE))
     page = min(page, pages)
     query = (
         select(Transaction)
-        .where(Transaction.user_id == user.id)
+        .where(*clauses)
         .order_by(Transaction.occurred_on.desc(), Transaction.id.desc())
         .offset((page - 1) * TRANSACTIONS_PAGE_SIZE)
         .limit(TRANSACTIONS_PAGE_SIZE)
     )
-    return list(db.scalars(query)), page, pages
+    return TransactionsPage(
+        rows=list(db.scalars(query)),
+        page=page,
+        pages=pages,
+        count=count,
+        total=total,
+    )
 
 
 def update_transaction(
@@ -314,40 +368,23 @@ def update_transaction(
     *,
     kind: str,
     amount: Decimal,
-    currency: str,
     occurred_on: date,
     category: str,
 ) -> Transaction:
-    """Change a saved transaction.
+    """Change a saved transaction. The amount is in the default currency.
 
-    Its rate is fetched again only if the date or currency changes. Checks and
-    fetches come before the first change, so a refused edit changes nothing.
+    Nothing is fetched, so an edit works while the rate service is down.
     """
     entry = check_entry(
         kind=kind,
         amount=amount,
-        currency=currency,
+        currency=get_default_currency(db, user),
         occurred_on=occurred_on,
         category=category,
     )
-    rate = transaction.rate
-    if (entry.occurred_on, entry.currency) != (
-        transaction.occurred_on,
-        transaction.currency,
-    ):
-        try:
-            rates = fx.rates_for(
-                [(entry.occurred_on, entry.currency)], get_default_currency(db, user)
-            )
-        except fx.FxError as exc:
-            raise FinanceError(str(exc)) from exc
-        rate = rates[(entry.occurred_on, entry.currency)]
     transaction.kind = entry.kind
     transaction.occurred_on = entry.occurred_on
     transaction.amount = entry.amount
-    transaction.currency = entry.currency
-    transaction.rate = rate
-    transaction.amount_default = _convert(entry.amount, rate)
     transaction.category = entry.category
     db.commit()
     return transaction

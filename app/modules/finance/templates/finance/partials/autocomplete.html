@@ -1,0 +1,18 @@
+{# Text input with a dropdown of suggestions from `suggest_url`. `uid` makes the ids unique on the page. `name` is optional: without it the input is not submitted. `on_pick` is extra JavaScript run when a suggestion is picked. #}
+<div class="relative" x-data="{
+  pick(value) { this.$refs.input.value = value; this.$refs.input.focus(); this.$refs.list.style.display = 'none'; {{ on_pick|default('') }} },
+  move(step) {
+    const items = [...this.$refs.list.querySelectorAll('button')];
+    const index = items.indexOf(document.activeElement);
+    if (index + step < 0) { this.$refs.input.focus(); return; }
+    items[index + step]?.focus();
+  }
+}" @click.outside="$refs.list.style.display = 'none'" @keydown.escape="$refs.list.style.display = 'none'">
+  <input x-ref="input" id="{{ uid }}" {% if name %}name="{{ name }}"{% endif %} type="text" value="{{ value }}"
+         {% if required %}required{% endif %} maxlength="{{ maxlength }}" autocomplete="off" placeholder="{{ placeholder }}" class="input w-full"
+         hx-get="{{ suggest_url }}" hx-trigger="input changed delay:150ms, focus"
+         hx-target="#{{ uid }}-suggestions" hx-swap="innerHTML"
+         @input="$refs.list.style.display = ''" @focus="$refs.list.style.display = ''"
+         @keydown.arrow-down.prevent="move(1)">
+  <ul x-ref="list" id="{{ uid }}-suggestions" class="menu absolute top-full z-10 mt-1 w-full rounded-box bg-base-100 p-1 shadow empty:hidden"></ul>
+</div>

@@ -57,16 +57,14 @@ def test_entry_in_another_currency_is_converted_to_the_default(
 ) -> None:
     transaction = add(db, ana, amount="100", currency="USD")
 
-    assert transaction.currency == "USD"
-    assert transaction.rate == Decimal("0.9")
-    assert transaction.amount_default == Decimal("90.00")
+    # Only the converted amount is kept: 100 USD at the 0.9 test rate.
+    assert transaction.amount == Decimal("90.00")
 
 
-def test_entry_in_the_default_currency_has_rate_one(db: Session, ana: User) -> None:
+def test_entry_in_the_default_currency_is_not_converted(db: Session, ana: User) -> None:
     transaction = add(db, ana, amount="12.34")
 
-    assert transaction.rate == Decimal(1)
-    assert transaction.amount_default == Decimal("12.34")
+    assert transaction.amount == Decimal("12.34")
 
 
 def test_unsupported_currency_is_refused(db: Session, ana: User) -> None:
@@ -77,9 +75,8 @@ def test_unsupported_currency_is_refused(db: Session, ana: User) -> None:
 def test_rub_entry_converts_through_the_bank_of_russia(db: Session, ana: User) -> None:
     transaction = add(db, ana, amount="8960", currency="RUB")
 
-    # CBR gives 90 RUB per EUR, so 1 RUB is 1/90 EUR.
-    assert transaction.rate == Decimal("0.01111111")
-    assert transaction.amount_default == Decimal("99.56")
+    # CBR gives 90 RUB per EUR, so 8960 RUB is 99.56 EUR.
+    assert transaction.amount == Decimal("99.56")
 
 
 def test_changing_the_default_to_rub_converts_existing_entries(
@@ -89,7 +86,7 @@ def test_changing_the_default_to_rub_converts_existing_entries(
 
     service.set_default_currency(db, ana, "RUB")
 
-    assert db.scalar(select(Transaction.amount_default)) == Decimal("900.00")
+    assert db.scalar(select(Transaction.amount)) == Decimal("900.00")
 
 
 def test_failed_rate_fetch_saves_nothing(
@@ -137,9 +134,9 @@ def test_changing_the_default_currency_converts_existing_entries(
     service.set_default_currency(db, ana, "USD")
 
     assert service.get_default_currency(db, ana) == "USD"
-    converted = sorted(db.scalars(select(Transaction.amount_default)).all())
-    # EUR -> USD uses the 1.1 test rate. The USD entry is now in its own currency.
-    assert converted == [Decimal("55.00"), Decimal("100.00")]
+    converted = sorted(db.scalars(select(Transaction.amount)).all())
+    # The stored EUR amounts convert to USD at the 1.1 test rate: 90 and 50.
+    assert converted == [Decimal("55.00"), Decimal("99.00")]
 
 
 def test_failed_currency_change_keeps_the_old_default(
@@ -147,15 +144,15 @@ def test_failed_currency_change_keeps_the_old_default(
 ) -> None:
     add(db, ana, amount="100", currency="USD")
 
-    def down(*args: object) -> Decimal:
+    def down(*args: object, **kwargs: object) -> dict[tuple[date, str], Decimal]:
         raise fx.FxError("offline")
 
-    monkeypatch.setattr(fx, "get_rate", down)
+    monkeypatch.setattr(fx, "rates_for", down)
 
     with pytest.raises(service.FinanceError):
         service.set_default_currency(db, ana, "GBP")
     assert service.get_default_currency(db, ana) == service.DEFAULT_CURRENCY
-    assert db.scalar(select(Transaction.amount_default)) == Decimal("90.00")
+    assert db.scalar(select(Transaction.amount)) == Decimal("90.00")
 
 
 def test_delete_only_touches_the_owners_entries(

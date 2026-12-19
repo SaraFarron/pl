@@ -39,13 +39,10 @@ class Transaction(Base):
     # "income" or "expense". The service checks the value before it is stored.
     kind: Mapped[str] = mapped_column(String(8))
     occurred_on: Mapped[date] = mapped_column(Date)
-    # The amount as entered, in `currency`.
+    # In the default currency. An entry in another currency is converted once, on
+    # save, and the original amount and currency are not kept. Changing the default
+    # currency converts this value at that day's rate.
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
-    currency: Mapped[str] = mapped_column(String(3))
-    # Units of the default currency per unit of `currency`, on `occurred_on`.
-    rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
-    # The amount in the default currency. Stored, so old totals do not move with rates.
-    amount_default: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     category: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow

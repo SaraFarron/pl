@@ -1,9 +1,9 @@
 <tbody id="transaction-{{ transaction.id }}">
   <tr>
-    <td colspan="5">
+    <td colspan="4">
       <form hx-post="/transactions/{{ transaction.id }}" hx-target="#transaction-{{ transaction.id }}" hx-swap="outerHTML"
-            class="grid gap-3 py-2 md:grid-cols-6">
-        {% if error %}<div role="alert" class="alert alert-error md:col-span-6">{{ error }}</div>{% endif %}
+            class="grid gap-3 py-2 md:grid-cols-5">
+        {% if error %}<div role="alert" class="alert alert-error md:col-span-5">{{ error }}</div>{% endif %}
         <label class="fieldset">
           <span class="label">{{ _("Kind") }}</span>
           <select name="kind" class="select w-full">
@@ -16,29 +16,17 @@
           <input type="date" name="occurred_on" value="{{ values.occurred_on }}" max="{{ today }}" required class="input w-full">
         </label>
         <label class="fieldset">
-          <span class="label">{{ _("Amount") }}</span>
+          <span class="label">{{ _("Amount") }} ({{ default_currency }})</span>
           <input type="number" name="amount" value="{{ values.amount }}" inputmode="decimal" step="0.01" min="0.01" required class="input w-full">
         </label>
-        <label class="fieldset">
-          <span class="label">{{ _("Currency") }}</span>
-          <select name="currency" class="select w-full">
-            {% for code in currencies %}
-            <option value="{{ code }}" {% if code == values.currency %}selected{% endif %}>{{ code }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label class="fieldset md:col-span-2">
+        <div class="fieldset md:col-span-2">
           <span class="label">{{ _("Category") }}</span>
-          <input type="text" name="category" value="{{ values.category }}" maxlength="64" required class="input w-full">
-        </label>
-        <div class="flex flex-wrap items-end justify-between gap-2 md:col-span-6">
-          <button type="button" class="btn btn-error btn-outline btn-sm" hx-delete="/transactions/{{ transaction.id }}"
-                  hx-target="#transaction-{{ transaction.id }}" hx-swap="outerHTML" hx-confirm="{{ _('Delete this entry?') }}">{{ _("Delete") }}</button>
-          <div class="flex gap-2">
-            <button type="button" class="btn btn-ghost btn-sm" hx-get="/transactions/{{ transaction.id }}"
-                    hx-target="#transaction-{{ transaction.id }}" hx-swap="outerHTML">{{ _("Cancel") }}</button>
-            <button type="submit" class="btn btn-primary btn-sm">{{ _("Save") }}</button>
-          </div>
+          {% with uid = 'transaction-' ~ transaction.id ~ '-category', name = 'category', value = values.category, suggest_url = '/transactions/suggest?kind=' ~ values.kind, placeholder = _('Category, e.g. sports'), maxlength = 64, required = True %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
+        </div>
+        <div class="flex justify-end gap-2 md:col-span-5">
+          <button type="button" class="btn btn-ghost btn-sm" hx-get="/transactions/{{ transaction.id }}"
+                  hx-target="#transaction-{{ transaction.id }}" hx-swap="outerHTML">{{ _("Cancel") }}</button>
+          <button type="submit" class="btn btn-primary btn-sm">{{ _("Save") }}</button>
         </div>
       </form>
     </td>
