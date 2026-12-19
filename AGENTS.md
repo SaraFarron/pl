@@ -36,6 +36,7 @@ First time: `cp .env.example .env`. Set `POSTGRES_PASSWORD` and use the same pas
 - `app/styles/input.css`: Tailwind entry point, with the daisyUI plugin and its themes. `app/static/app.css` is generated and gitignored.
 - `app/styles/vendor/daisyui.mjs`: pinned daisyUI plugin (see Versions).
 - `app/static/vendor/`: pinned htmx, Alpine.js, and Chart.js (see Versions).
+- `app/static/page-cache.js`: in-memory cache of boosted pages and hover prefetch for `data-prefetch` links (see Decisions 26).
 - `migrations/`: Alembic. New revisions go in `migrations/versions/`.
 - `tests/`: pytest with FastAPI `TestClient`.
 - `scripts/entrypoint.sh`: container start (migrate, then serve).
@@ -141,3 +142,4 @@ Choices made where the template spec was silent:
 23. daisyUI is the component and theme layer. The themes are generic built-ins, `light` (default) and `dark` (`prefers-color-scheme`), so no brand's look is copied. Switch themes in the `@plugin` block of `app/styles/input.css`. Use daisyUI classes (`btn`, `card`) and theme colors (`bg-base-100`, `text-base-content`), not hard-coded palette colors, so a theme change restyles the whole app.
 24. The finance module charts use Chart.js 4.5.1 (about 200 KB minified), vendored so the app runs offline. Plotly.js is several MB. The finance tests replace the rate APIs with a fake, so `make test` makes no network calls.
 25. Finance rates: the ECB via Frankfurter (`settings.finance_fx_url`) for all pairs without RUB. RUB pairs use the Bank of Russia daily XML (`fx.CBR_URL`), with the same CBR table on both legs. The ECB has no RUB. CBR lacks ILS, ISK, MXN, MYR, and PHP, so RUB pairs with those bridge through EUR. Rates are not cached across restarts.
+26. Page cache (`app/static/page-cache.js`): boosted GET responses are kept as HTML text in the tab's memory for 60 seconds, at most 20 pages. Any non-GET htmx request empties the cache, and so does a reload, so sign-out and sign-in start clean. Transaction pages more than 3 away from the current page are dropped. `data-prefetch` links are fetched after 100 ms of hover. Nothing is stored in `localStorage` or the HTTP cache, so finance pages never sit on disk. Only htmx's public API is used (`htmx.swap`, `htmx.config`, and the `htmx:*` events). Pages are not cached on the first full load, only after an htmx navigation.

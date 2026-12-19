@@ -138,6 +138,9 @@ def test_list_pages_fifty_rows(client: TestClient, db: Session, ana: User) -> No
     assert len(row_ids(last)) == 1
     assert "Page 2 of 2" in last
     assert len(row_ids(past_the_end)) == 1
+    assert 'src="/static/page-cache.js"' in first
+    assert 'href="/settings" data-prefetch' in first
+    assert 'href="/transactions?page=2" data-prefetch' in first
 
 
 def test_edit_form_holds_the_saved_values_and_cancel_restores_the_row(
