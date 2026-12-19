@@ -14,13 +14,11 @@ import argparse
 import ast
 import json
 import operator
-from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
 from app.modules.auth.models import User
 from app.modules.finance import debts, service
-from app.modules.finance.models import Debt, DebtBalance
+from app.modules.finance.debts import Balance, Plan, build_plan
 from app.modules.finance.service import FinanceError
 
 DATA_NAME = "data"
@@ -47,12 +45,6 @@ class LegacyError(Exception):
     """The notebook does not have the expected shape. Nothing is imported."""
 
 
-class Balance(NamedTuple):
-    as_of: date
-    creditor: str
-    amount: Decimal
-
-
 @dataclass
 class Reading:
     balances: list[Balance] = field(default_factory=list)
@@ -60,16 +52,6 @@ class Reading:
     months_without_debts: int = 0
     # Values that cannot be stored as written, such as a negative balance. Left out.
     rejected: list[str] = field(default_factory=list)
-
-
-@dataclass
-class Plan:
-    new_debts: list[str] = field(default_factory=list)
-    new_balances: list[Balance] = field(default_factory=list)
-    # Existing debts that get new balances, by lowercased creditor name.
-    existing: dict[str, Debt] = field(default_factory=dict)
-    unchanged: int = 0
-    conflicts: list[str] = field(default_factory=list)
 
 
 def read_notebook(path: Path) -> Reading:
@@ -204,84 +186,10 @@ def _evaluate(node: ast.expr) -> Decimal:
     )
 
 
-def build_plan(db: Session, user: User, currency: str, balances: list[Balance]) -> Plan:
-    """Compare the notebook with the user's debts. Reads only; nothing is written."""
-    plan = Plan()
-    matches: defaultdict[str, list[Debt]] = defaultdict(list)
-    for debt in db.scalars(
-        select(Debt).where(Debt.user_id == user.id, Debt.currency == currency)
-    ):
-        matches[debt.creditor.casefold()].append(debt)
-    stored = {
-        (debt_id, as_of): amount
-        for debt_id, as_of, amount in db.execute(
-            select(DebtBalance.debt_id, DebtBalance.as_of, DebtBalance.amount).where(
-                DebtBalance.user_id == user.id
-            )
-        ).all()
-    }
-    new_names: set[str] = set()
-    ambiguous: set[str] = set()
-    for balance in balances:
-        key = balance.creditor.casefold()
-        found = matches.get(key, [])
-        if len(found) > 1:
-            if key not in ambiguous:
-                ambiguous.add(key)
-                plan.conflicts.append(
-                    f"{balance.creditor}: {len(found)} debts in {currency}. "
-                    "Merge or rename them first."
-                )
-        elif not found:
-            if key not in new_names:
-                new_names.add(key)
-                plan.new_debts.append(balance.creditor)
-            plan.new_balances.append(balance)
-        else:
-            plan.existing[key] = found[0]
-            current = stored.get((found[0].id, balance.as_of))
-            if current is None:
-                plan.new_balances.append(balance)
-            elif current == balance.amount:
-                plan.unchanged += 1
-            else:
-                plan.conflicts.append(
-                    f"{balance.creditor} on {balance.as_of:%d.%m.%Y}: "
-                    f"stored {current}, notebook {balance.amount}."
-                )
-    return plan
-
-
 def apply_plan(db: Session, user: User, plan: Plan, currency: str) -> int:
     if plan.conflicts:
         raise LegacyError("Resolve the conflicts before importing.")
-    # Price every balance before writing, so a failed rate fetch changes nothing.
-    priced = [
-        (balance, *debts.price(db, user, currency, balance.as_of, balance.amount))
-        for balance in plan.new_balances
-    ]
-    created: dict[str, Debt] = {}
-    for name in plan.new_debts:
-        debt = Debt(user_id=user.id, creditor=name, currency=currency)
-        db.add(debt)
-        created[name.casefold()] = debt
-    db.flush()
-    for balance, rate, amount_default in priced:
-        key = balance.creditor.casefold()
-        debt = plan.existing[key] if key in plan.existing else created[key]
-        db.add(
-            DebtBalance(
-                user_id=user.id,
-                debt_id=debt.id,
-                as_of=balance.as_of,
-                amount=balance.amount,
-                rate=rate,
-                amount_default=amount_default,
-                source=debts.SOURCE_LEGACY,
-            )
-        )
-    db.commit()
-    return len(priced)
+    return debts.apply_plans(db, user, [(currency, plan)], debts.SOURCE_LEGACY)
 
 
 def main() -> None:

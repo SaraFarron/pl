@@ -4,8 +4,12 @@ A debt is not income or expense. Nothing here writes a Transaction, so the dashb
 categories and charts do not change when debts do.
 """
 
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from typing import NamedTuple
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -21,6 +25,23 @@ SUGGESTION_LIMIT = 8
 CENT = Decimal("0.01")
 SOURCE_MANUAL = "manual"
 SOURCE_LEGACY = "legacy-import"
+SOURCE_CSV = "csv-import"
+
+
+class Balance(NamedTuple):
+    as_of: date
+    creditor: str
+    amount: Decimal
+
+
+@dataclass
+class Plan:
+    new_debts: list[str] = field(default_factory=list)
+    new_balances: list[Balance] = field(default_factory=list)
+    # Existing debts that get new balances, by lowercased creditor name.
+    existing: dict[str, Debt] = field(default_factory=dict)
+    unchanged: int = 0
+    conflicts: list[str] = field(default_factory=list)
 
 
 def normalize_creditor(raw: str) -> str:
@@ -243,3 +264,94 @@ def _add_row(
     db.commit()
     db.refresh(row)
     return row
+
+
+def build_plan(db: Session, user: User, currency: str, balances: list[Balance]) -> Plan:
+    """Compare balances in one currency with the user's debts. Reads only."""
+    plan = Plan()
+    matches: defaultdict[str, list[Debt]] = defaultdict(list)
+    for debt in db.scalars(
+        select(Debt).where(Debt.user_id == user.id, Debt.currency == currency)
+    ):
+        matches[debt.creditor.casefold()].append(debt)
+    stored = {
+        (debt_id, as_of): amount
+        for debt_id, as_of, amount in db.execute(
+            select(DebtBalance.debt_id, DebtBalance.as_of, DebtBalance.amount).where(
+                DebtBalance.user_id == user.id
+            )
+        ).all()
+    }
+    new_names: set[str] = set()
+    ambiguous: set[str] = set()
+    for balance in balances:
+        key = balance.creditor.casefold()
+        found = matches.get(key, [])
+        if len(found) > 1:
+            if key not in ambiguous:
+                ambiguous.add(key)
+                plan.conflicts.append(
+                    f"{balance.creditor}: {len(found)} debts in {currency}. "
+                    "Merge or rename them first."
+                )
+        elif not found:
+            if key not in new_names:
+                new_names.add(key)
+                plan.new_debts.append(balance.creditor)
+            plan.new_balances.append(balance)
+        else:
+            plan.existing[key] = found[0]
+            current = stored.get((found[0].id, balance.as_of))
+            if current is None:
+                plan.new_balances.append(balance)
+            elif current == balance.amount:
+                plan.unchanged += 1
+            else:
+                plan.conflicts.append(
+                    f"{balance.creditor} on {balance.as_of:%d.%m.%Y}: "
+                    f"stored {current}, import {balance.amount}."
+                )
+    return plan
+
+
+def apply_plans(
+    db: Session, user: User, plans: Sequence[tuple[str, Plan]], source: str
+) -> int:
+    """Write each currency's plan in one commit. A failed rate fetch writes nothing."""
+    for _currency, plan in plans:
+        if plan.conflicts:
+            raise FinanceError(_("Resolve the conflicts before importing."))
+    # Price every balance before writing, so a failed rate fetch changes nothing.
+    priced = [
+        (
+            currency,
+            plan,
+            balance,
+            *price(db, user, currency, balance.as_of, balance.amount),
+        )
+        for currency, plan in plans
+        for balance in plan.new_balances
+    ]
+    created: dict[tuple[str, str], Debt] = {}
+    for currency, plan in plans:
+        for name in plan.new_debts:
+            debt = Debt(user_id=user.id, creditor=name, currency=currency)
+            db.add(debt)
+            created[currency, name.casefold()] = debt
+    db.flush()
+    for currency, plan, balance, rate, amount_default in priced:
+        key = balance.creditor.casefold()
+        debt = plan.existing[key] if key in plan.existing else created[currency, key]
+        db.add(
+            DebtBalance(
+                user_id=user.id,
+                debt_id=debt.id,
+                as_of=balance.as_of,
+                amount=balance.amount,
+                rate=rate,
+                amount_default=amount_default,
+                source=source,
+            )
+        )
+    db.commit()
+    return len(priced)

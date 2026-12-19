@@ -95,7 +95,8 @@ class DebtBalance(Base):
     amount_default: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     # Paid since the previous row. Set only on payments. NULL on a plain balance.
     payment: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
-    # "manual" for entries in the app, "legacy-import" for the notebook import.
+    # "manual" for entries in the app, "legacy-import" for the notebook import,
+    # "csv-import" for a debts CSV.
     source: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow

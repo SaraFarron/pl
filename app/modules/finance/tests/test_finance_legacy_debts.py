@@ -209,7 +209,7 @@ def test_a_different_amount_on_the_same_date_is_a_conflict(
     plan = legacy_debts.build_plan(db, ana, "USD", ROWS)
 
     assert len(plan.conflicts) == 1
-    assert "stored 90.00, notebook 100" in plan.conflicts[0]
+    assert "stored 90.00, import 100" in plan.conflicts[0]
     with pytest.raises(LegacyError, match="Resolve the conflicts"):
         legacy_debts.apply_plan(db, ana, plan, "USD")
     assert count(db, DebtBalance) == 1

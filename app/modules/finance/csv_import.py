@@ -41,7 +41,8 @@ def _normalized(cells: Mapping[str, str]) -> dict[str, str]:
     return values
 
 
-def read_rows(content: bytes) -> list[dict[str, str]]:
+def read_table(content: bytes, columns: tuple[str, ...]) -> list[dict[str, str]]:
+    """The rows under the header, with trimmed cells keyed by the named columns."""
     if len(content) > MAX_BYTES:
         raise FinanceError(_("That file is too large. Keep it under 1 MB."))
     try:
@@ -53,12 +54,12 @@ def read_rows(content: bytes) -> list[dict[str, str]]:
     if not table:
         raise FinanceError(_("The file is empty."))
     header = [cell.strip().lower() for cell in table[0]]
-    missing = [name for name in COLUMNS if name not in header]
+    missing = [name for name in columns if name not in header]
     if missing:
         raise FinanceError(
             _(
                 "The file needs the columns {columns}. Missing: {missing}.",
-                columns=", ".join(COLUMNS),
+                columns=", ".join(columns),
                 missing=", ".join(missing),
             )
         )
@@ -67,16 +68,18 @@ def read_rows(content: bytes) -> list[dict[str, str]]:
         raise FinanceError(_("The file has no rows below the header."))
     if len(body) > MAX_ROWS:
         raise FinanceError(_("Import at most {limit} rows at a time.", limit=MAX_ROWS))
-    positions = {name: header.index(name) for name in COLUMNS}
+    positions = {name: header.index(name) for name in columns}
     return [
-        _normalized(
-            {
-                name: row[positions[name]] if positions[name] < len(row) else ""
-                for name in COLUMNS
-            }
-        )
+        {
+            name: (row[positions[name]] if positions[name] < len(row) else "").strip()
+            for name in columns
+        }
         for row in body
     ]
+
+
+def read_rows(content: bytes) -> list[dict[str, str]]:
+    return [_normalized(row) for row in read_table(content, COLUMNS)]
 
 
 def _texts(form: FormData, name: str) -> list[str]:

@@ -26,7 +26,8 @@ from app.core.i18n import gettext as _
 from app.core.templates import templates
 from app.modules.auth.deps import CurrentUser, DbSession, RequiredUser
 from app.modules.auth.models import User
-from app.modules.finance import analytics, csv_import, debts, fx, service
+from app.modules.finance import analytics, csv_import, debt_csv, debts, fx, service
+from app.modules.finance.debts import Plan
 from app.modules.finance.models import Debt, Transaction
 from app.modules.finance.service import FinanceError, NewEntry
 
@@ -715,6 +716,106 @@ def suggest_creditors(
     return templates.TemplateResponse(
         request, "finance/partials/suggestions.html", {"names": names}
     )
+
+
+def _debt_import_preview(
+    request: Request,
+    rows: list[debt_csv.BalanceRow],
+    plans: list[tuple[str, Plan]],
+    *,
+    content: str = "",
+    error: str | None = None,
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "finance/partials/debt_import_preview.html",
+        {
+            "rows": rows,
+            "bad": sum(row.error is not None for row in rows),
+            "new_debts": [
+                f"{name} ({currency})"
+                for currency, plan in plans
+                for name in plan.new_debts
+            ],
+            "to_import": _pending(plans),
+            "unchanged": sum(plan.unchanged for _currency, plan in plans),
+            "conflicts": [line for _currency, plan in plans for line in plan.conflicts],
+            "content": content,
+            "error": error,
+        },
+    )
+
+
+def _pending(plans: list[tuple[str, Plan]]) -> int:
+    return sum(len(plan.new_balances) for _currency, plan in plans)
+
+
+@router.post("/debts/import/preview", response_class=HTMLResponse, response_model=None)
+def preview_debt_import(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    file: Annotated[UploadFile, File()],
+) -> Response:
+    # Before /debts/{debt_id}, which would otherwise match "import".
+    if user is None:
+        return _sign_in_required(request)
+    try:
+        content = file.file.read(csv_import.MAX_BYTES + 1)
+        rows = [
+            debt_csv.BalanceRow(values=values) for values in debt_csv.read_rows(content)
+        ]
+    except FinanceError as exc:
+        return _debt_import_preview(request, [], [], error=str(exc))
+    debt_csv.check_rows(rows)
+    plans = debt_csv.plan_rows(db, user, rows)
+    # The file is kept as text in the save form, so saving checks the same rows again.
+    return _debt_import_preview(
+        request, rows, plans, content=content.decode("utf-8-sig")
+    )
+
+
+@router.post("/debts/import", response_class=HTMLResponse, response_model=None)
+def save_debt_import(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    content: Annotated[str, Form()] = "",
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    try:
+        rows = [
+            debt_csv.BalanceRow(values=values)
+            for values in debt_csv.read_rows(content.encode("utf-8"))
+        ]
+    except FinanceError as exc:
+        return _debt_import_preview(request, [], [], error=str(exc))
+    debt_csv.check_rows(rows)
+    plans = debt_csv.plan_rows(db, user, rows)
+    if any(row.error is not None for row in rows):
+        return _debt_import_preview(
+            request, rows, plans, error=_("Fix the file, then upload it again.")
+        )
+    if any(plan.conflicts for _currency, plan in plans):
+        return _debt_import_preview(
+            request,
+            rows,
+            plans,
+            error=_("Resolve the conflicts before importing."),
+        )
+    if _pending(plans) == 0:
+        return _debt_import_preview(
+            request,
+            rows,
+            plans,
+            error=_("Nothing to save. Every balance in the file is already saved."),
+        )
+    try:
+        debts.apply_plans(db, user, plans, debts.SOURCE_CSV)
+    except FinanceError as exc:
+        return _debt_import_preview(request, rows, plans, error=str(exc))
+    return Response(status_code=200, headers={"HX-Redirect": "/debts"})
 
 
 @router.get("/debts/{debt_id}", response_class=HTMLResponse, response_model=None)

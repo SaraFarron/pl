@@ -1,0 +1,43 @@
+<div class="card-body gap-4">
+  <h2 class="card-title">{{ _("Review import") }}</h2>
+  {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+  {% if rows %}
+  <ul class="space-y-1 text-sm">
+    <li>{{ _("To save") }}: <span class="tabular-nums">{{ to_import }}</span></li>
+    <li>{{ _("Already saved") }}: <span class="tabular-nums">{{ unchanged }}</span></li>
+    <li>{{ _("New debts") }}: {{ new_debts|join(", ") if new_debts else _("None") }}</li>
+  </ul>
+  {% for line in conflicts %}<p role="alert" class="alert alert-error text-sm">{{ line }}</p>{% endfor %}
+  <p class="text-sm opacity-70">{{ rows|length }} {{ ngettext("row", "rows", rows|length) }}{% if bad %}, {{ bad }} {{ _("with a problem") }}{% endif %}.</p>
+  <div class="overflow-x-auto">
+    <table class="table table-xs">
+      <thead>
+        <tr><th>{{ _("As of") }}</th><th>{{ _("Creditor or name") }}</th><th>{{ _("Amount") }}</th><th>{{ _("Currency") }}</th><th>{{ _("Problem") }}</th></tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr class="{{ 'text-error' if row.error }}">
+          <td>{{ row.values.as_of }}</td>
+          <td>{{ row.values.creditor }}</td>
+          <td class="tabular-nums">{{ row.values.amount }}</td>
+          <td>{{ row.values.currency }}</td>
+          <td class="text-xs">{{ row.error or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if content and not bad and not conflicts and to_import %}
+  <form hx-post="/debts/import" hx-target="#debts-import" hx-swap="innerHTML"
+        hx-confirm="{{ _('Save these balances to your debts?') }}" class="flex flex-col gap-4">
+    <textarea name="content" hidden>{{ content }}</textarea>
+    <div class="flex items-center justify-between gap-2">
+      <a href="/debts" class="btn btn-ghost">{{ _("Cancel") }}</a>
+      <button type="submit" class="btn btn-primary">{{ _("Save import") }}</button>
+    </div>
+  </form>
+  {% else %}
+  <a href="/debts" class="btn btn-ghost w-fit">{{ _("Import another file") }}</a>
+  {% endif %}
+</div>
