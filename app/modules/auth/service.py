@@ -1,7 +1,9 @@
 import hashlib
 import hmac
+import logging
 import re
 import secrets
+import smtplib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -15,7 +17,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.i18n import gettext as _
-from app.modules.auth.models import OAuthAccount, RefreshToken, User, utcnow
+from app.modules.auth import mail
+from app.modules.auth.models import EmailCode, OAuthAccount, RefreshToken, User, utcnow
+
+logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 MIN_PASSWORD_LENGTH = 8
@@ -23,6 +28,28 @@ MAX_PASSWORD_LENGTH = 256
 EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 OAUTH_PROVIDERS = ("github", "google")
 OAUTH_STATE_MINUTES = 10
+TELEGRAM = "telegram"
+TELEGRAM_MAX_AGE_SECONDS = 24 * 60 * 60
+CODE_VERIFY = "verify"
+CODE_RESET = "reset"
+CODE_MINUTES = 15
+CODE_MAX_ATTEMPTS = 5
+CODE_EMAILS = {
+    CODE_VERIFY: (
+        "Verify your email",
+        "Your verification code is {code}. It expires in {minutes} minutes. "
+        "If you did not sign up, ignore this email.",
+    ),
+    CODE_RESET: (
+        "Reset your password",
+        "Your password reset code is {code}. It expires in {minutes} minutes. "
+        "If you did not ask for this, ignore this email.",
+    ),
+}
+WRONG_CODE = "That code is wrong or has expired."
+UNVERIFIED_EXISTS = (
+    "An unverified account already uses this email. Reset its password to claim it."
+)
 
 _hasher = PasswordHash.recommended()
 
@@ -54,6 +81,10 @@ class AuthError(Exception):
 
 class EmailTakenError(AuthError):
     pass
+
+
+class EmailDeliveryError(AuthError):
+    """A code was saved but its email was not sent. The user can ask for a new one."""
 
 
 @dataclass(frozen=True)
@@ -90,20 +121,29 @@ def _commit(db: Session) -> None:
         raise EmailTakenError(_("An account with this email already exists.")) from None
 
 
+def _check_password(password: str) -> None:
+    if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
+        raise AuthError(
+            _(
+                "Password must be {minimum} to {maximum} characters.",
+                minimum=MIN_PASSWORD_LENGTH,
+                maximum=MAX_PASSWORD_LENGTH,
+            )
+        )
+
+
 def sign_up(db: Session, email: str, password: str, name: str | None) -> User:
+    """Create an unverified account and email it a verification code."""
     email = normalize_email(email)
     if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
         raise AuthError(_("Enter a valid email address."))
-    if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
-        raise AuthError(
-            f"Password must be {MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_LENGTH} "
-            "characters."
-        )
+    _check_password(password)
     user = User(
         email=email, password_hash=_hasher.hash(password), name=_clean_name(name)
     )
     db.add(user)
     _commit(db)
+    send_code(db, user, email, CODE_VERIFY)
     return user
 
 
@@ -222,6 +262,113 @@ def revoke_refresh_token(db: Session, raw: str) -> None:
         db.commit()
 
 
+def _hash_code(user_id: int, purpose: str, code: str) -> str:
+    # Keyed, so a leaked table cannot be brute forced. Six digits is a small space.
+    message = f"{purpose}:{user_id}:{code}".encode()
+    return hmac.new(
+        settings.auth_jwt_secret.encode(), message, hashlib.sha256
+    ).hexdigest()
+
+
+def send_code(db: Session, user: User, email: str, purpose: str) -> None:
+    """Replace the user's code for this purpose with a new one, and email it."""
+    db.query(EmailCode).filter(
+        EmailCode.user_id == user.id, EmailCode.purpose == purpose
+    ).delete()
+    code = f"{secrets.randbelow(10**6):06d}"
+    db.add(
+        EmailCode(
+            user_id=user.id,
+            purpose=purpose,
+            code_hash=_hash_code(user.id, purpose, code),
+            attempts=0,
+            expires_at=utcnow() + timedelta(minutes=CODE_MINUTES),
+        )
+    )
+    db.commit()
+    subject, template = CODE_EMAILS[purpose]
+    try:
+        mail.send_email(
+            email,
+            _(subject),
+            _(template, code=code, minutes=CODE_MINUTES),
+        )
+    except (OSError, smtplib.SMTPException) as exc:
+        raise EmailDeliveryError(
+            _("We could not send the email. Try again shortly.")
+        ) from exc
+
+
+def _send_quietly(db: Session, user: User, email: str, purpose: str) -> None:
+    # Callers answer the same either way, so a failed send is only logged.
+    try:
+        send_code(db, user, email, purpose)
+    except EmailDeliveryError:
+        logger.exception("Could not send a %s code", purpose)
+
+
+def _take_code(db: Session, email: str, purpose: str, code: str) -> User | None:
+    """Return the user if the code is live for this purpose. A wrong guess counts."""
+    user = get_user_by_email(db, email)
+    if user is None or not user.is_active:
+        return None
+    stored = db.scalar(
+        select(EmailCode).where(
+            EmailCode.user_id == user.id,
+            EmailCode.purpose == purpose,
+            EmailCode.used_at.is_(None),
+        )
+    )
+    if (
+        stored is None
+        or stored.attempts >= CODE_MAX_ATTEMPTS
+        or _aware(stored.expires_at) <= utcnow()
+    ):
+        return None
+    expected = _hash_code(user.id, purpose, code)
+    if not hmac.compare_digest(stored.code_hash.encode(), expected.encode()):
+        stored.attempts += 1
+        db.commit()
+        return None
+    stored.used_at = utcnow()
+    db.commit()
+    return user
+
+
+def confirm_email(db: Session, email: str, code: str) -> User:
+    user = _take_code(db, email, CODE_VERIFY, code)
+    if user is None:
+        raise AuthError(_(WRONG_CODE))
+    user.email_verified_at = user.email_verified_at or utcnow()
+    db.commit()
+    return user
+
+
+def resend_verification(db: Session, email: str) -> None:
+    user = get_user_by_email(db, email)
+    if user is not None and user.is_active and user.email_verified_at is None:
+        _send_quietly(db, user, normalize_email(email), CODE_VERIFY)
+
+
+def request_reset(db: Session, email: str) -> None:
+    user = get_user_by_email(db, email)
+    if user is not None and user.is_active:
+        _send_quietly(db, user, normalize_email(email), CODE_RESET)
+
+
+def reset_password(db: Session, email: str, code: str, password: str) -> User:
+    """Set a new password and end all refresh tokens. The code verifies the email."""
+    _check_password(password)
+    user = _take_code(db, email, CODE_RESET, code)
+    if user is None:
+        raise AuthError(_(WRONG_CODE))
+    user.password_hash = _hasher.hash(password)
+    user.email_verified_at = user.email_verified_at or utcnow()
+    db.commit()
+    _revoke_all_refresh_tokens(db, user.id)
+    return user
+
+
 def enabled_providers() -> list[str]:
     return [name for name in OAUTH_PROVIDERS if oauth.create_client(name) is not None]
 
@@ -291,21 +438,80 @@ async def _google_profile(client: Any, token: dict[str, Any]) -> ProviderProfile
     )
 
 
-def _user_for_email(db: Session, profile: ProviderProfile) -> User:
+def telegram_enabled() -> bool:
+    return (
+        settings.telegram_bot_token is not None
+        and settings.telegram_bot_username is not None
+    )
+
+
+def telegram_callback_url() -> str:
+    return f"{settings.auth_public_url.rstrip('/')}/auth/telegram/callback"
+
+
+def telegram_profile(params: dict[str, str]) -> ProviderProfile:
+    """Check a Login Widget redirect and return the profile it signs.
+
+    Telegram signs each field with a key derived from the bot token.
+    No call to Telegram is needed.
+    """
+    if settings.telegram_bot_token is None:
+        raise AuthError(_("Telegram sign in is not set up."))
+    fields = {key: value for key, value in params.items() if key != "hash"}
+    check_string = "\n".join(f"{key}={fields[key]}" for key in sorted(fields))
+    secret = hashlib.sha256(settings.telegram_bot_token.encode()).digest()
+    expected = hmac.new(secret, check_string.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected.encode(), params.get("hash", "").encode()):
+        raise AuthError(_("Telegram did not verify this sign in. Try again."))
+    if utcnow().timestamp() - int(fields["auth_date"]) > TELEGRAM_MAX_AGE_SECONDS:
+        raise AuthError(_("This Telegram sign in has expired. Try again."))
+    name = " ".join(
+        part for part in (fields.get("first_name"), fields.get("last_name")) if part
+    )
+    return ProviderProfile(
+        provider=TELEGRAM,
+        provider_user_id=fields["id"],
+        email=None,
+        email_verified=False,
+        name=name or fields.get("username"),
+    )
+
+
+def _user_for_profile(db: Session, profile: ProviderProfile) -> User:
+    if profile.provider == TELEGRAM:
+        # Telegram shares no email, so a Telegram login never joins an existing account.
+        user = User(email=None, password_hash=None, name=_clean_name(profile.name))
+        db.add(user)
+        db.flush()
+        return user
     if profile.email is None:
-        raise AuthError(f"{profile.provider.title()} did not share an email address.")
+        raise AuthError(
+            _(
+                "{provider} did not share an email address.",
+                provider=profile.provider.title(),
+            )
+        )
     # Only a verified email may create or join an account. An unverified one would let
     # someone create an account in another person's name, and that person's own
     # verified login would then be linked into it.
     if not profile.email_verified:
-        raise AuthError(f"{profile.provider.title()} has not verified this email.")
+        raise AuthError(
+            _(
+                "{provider} has not verified this email.",
+                provider=profile.provider.title(),
+            )
+        )
     existing = get_user_by_email(db, profile.email)
     if existing is not None:
+        # An unverified account may hold a password its owner never set. Keep it closed.
+        if existing.email_verified_at is None:
+            raise AuthError(_(UNVERIFIED_EXISTS))
         return existing
     user = User(
         email=normalize_email(profile.email),
         password_hash=None,
         name=_clean_name(profile.name),
+        email_verified_at=utcnow(),
     )
     db.add(user)
     db.flush()
@@ -323,7 +529,7 @@ def link_oauth_identity(db: Session, profile: ProviderProfile) -> User:
         )
     )
     if user is None:
-        user = _user_for_email(db, profile)
+        user = _user_for_profile(db, profile)
         db.add(
             OAuthAccount(
                 user_id=user.id,

@@ -6,18 +6,21 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.modules.auth import service
-from app.modules.auth.models import OAuthAccount, RefreshToken, User
+from app.modules.auth.models import OAuthAccount, RefreshToken, User, utcnow
 
 
 def make_user(
     db: Session, email: str = "ada@example.com", password: str | None = "hunter22"
 ) -> User:
     if password is None:
-        user = User(email=email, password_hash=None)
+        user = User(email=email, password_hash=None, email_verified_at=utcnow())
         db.add(user)
         db.commit()
         return user
-    return service.sign_up(db, email, password, name="Ada")
+    user = service.sign_up(db, email, password, name="Ada")
+    user.email_verified_at = utcnow()
+    db.commit()
+    return user
 
 
 def profile(
@@ -204,3 +207,18 @@ def test_same_provider_identity_returns_the_same_user(db: Session) -> None:
 def test_provider_without_an_email_is_refused(db: Session) -> None:
     with pytest.raises(service.AuthError, match="did not share an email"):
         service.link_oauth_identity(db, profile(email=None, verified=False))
+
+
+def test_unverified_account_is_not_linked_by_a_provider(db: Session) -> None:
+    # It may hold a password its owner never set, so a provider cannot claim it.
+    service.sign_up(db, "ada@example.com", "hunter22", None)
+
+    with pytest.raises(service.AuthError, match="Reset its password"):
+        service.link_oauth_identity(db, profile(verified=True))
+    assert db.query(OAuthAccount).count() == 0
+
+
+def test_provider_link_marks_the_email_verified(db: Session) -> None:
+    user = service.link_oauth_identity(db, profile(email="new@example.com"))
+
+    assert user.email_verified_at is not None

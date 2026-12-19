@@ -1,0 +1,14 @@
+<form method="post" action="/verify-email" hx-post="/verify-email" hx-target="this" hx-swap="outerHTML" hx-boost="false" class="space-y-4">
+  {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+  {% if notice %}<div role="status" class="alert alert-info">{{ notice }}</div>{% endif %}
+  <label class="fieldset w-full">
+    <span class="label">{{ _("Email") }}</span>
+    <input type="email" name="email" value="{{ values.email }}" required autocomplete="email" class="input w-full">
+  </label>
+  <label class="fieldset w-full">
+    <span class="label">{{ _("6-digit code") }}</span>
+    <input type="text" name="code" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" class="input w-full">
+  </label>
+  <button type="submit" class="btn btn-primary w-full">{{ _("Verify email") }}</button>
+  <button type="submit" formaction="/verify-email/resend" formnovalidate hx-post="/verify-email/resend" hx-target="closest form" hx-swap="outerHTML" class="btn btn-outline w-full">{{ _("Send a new code") }}</button>
+</form>

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -8,11 +9,19 @@ from app.core.config import settings
 from app.modules.auth import service
 
 
-def sign_up(client: TestClient, email: str = "ada@example.com") -> None:
+def sign_up(
+    client: TestClient,
+    latest_code: Callable[[], str],
+    email: str = "ada@example.com",
+) -> None:
     response = client.post(
         "/api/auth/signup", json={"email": email, "password": "hunter22"}
     )
     assert response.status_code == 201
+    verified = client.post(
+        "/api/auth/verify-email", json={"email": email, "code": latest_code()}
+    )
+    assert verified.status_code == 200
 
 
 def sign_in(client: TestClient, email: str = "ada@example.com") -> dict[str, str]:
@@ -33,8 +42,10 @@ def test_sign_up_returns_the_user(client: TestClient) -> None:
     assert "password_hash" not in response.json()
 
 
-def test_sign_up_rejects_a_duplicate_email(client: TestClient) -> None:
-    sign_up(client)
+def test_sign_up_rejects_a_duplicate_email(
+    client: TestClient, latest_code: Callable[[], str]
+) -> None:
+    sign_up(client, latest_code)
 
     response = client.post(
         "/api/auth/signup", json={"email": "ADA@example.com", "password": "hunter22"}
@@ -43,8 +54,10 @@ def test_sign_up_rejects_a_duplicate_email(client: TestClient) -> None:
     assert response.status_code == 409
 
 
-def test_token_issues_an_access_and_a_refresh_token(client: TestClient) -> None:
-    sign_up(client)
+def test_token_issues_an_access_and_a_refresh_token(
+    client: TestClient, latest_code: Callable[[], str]
+) -> None:
+    sign_up(client, latest_code)
 
     tokens = sign_in(client)
 
@@ -54,8 +67,10 @@ def test_token_issues_an_access_and_a_refresh_token(client: TestClient) -> None:
     assert tokens["refresh_token"]
 
 
-def test_token_rejects_a_wrong_password(client: TestClient) -> None:
-    sign_up(client)
+def test_token_rejects_a_wrong_password(
+    client: TestClient, latest_code: Callable[[], str]
+) -> None:
+    sign_up(client, latest_code)
 
     response = client.post(
         "/api/auth/token", json={"email": "ada@example.com", "password": "wrong-pass"}
@@ -65,9 +80,9 @@ def test_token_rejects_a_wrong_password(client: TestClient) -> None:
 
 
 def test_refresh_rotates_and_the_old_refresh_token_is_rejected(
-    client: TestClient,
+    client: TestClient, latest_code: Callable[[], str]
 ) -> None:
-    sign_up(client)
+    sign_up(client, latest_code)
     first = sign_in(client)
 
     rotated = client.post(
@@ -82,8 +97,10 @@ def test_refresh_rotates_and_the_old_refresh_token_is_rejected(
     assert replayed.status_code == 401
 
 
-def test_replayed_refresh_token_ends_the_newer_session_too(client: TestClient) -> None:
-    sign_up(client)
+def test_replayed_refresh_token_ends_the_newer_session_too(
+    client: TestClient, latest_code: Callable[[], str]
+) -> None:
+    sign_up(client, latest_code)
     first = sign_in(client)
     rotated = client.post(
         "/api/auth/refresh", json={"refresh_token": first["refresh_token"]}
@@ -97,8 +114,10 @@ def test_replayed_refresh_token_ends_the_newer_session_too(client: TestClient) -
     assert newer.status_code == 401
 
 
-def test_sign_out_revokes_the_refresh_token(client: TestClient) -> None:
-    sign_up(client)
+def test_sign_out_revokes_the_refresh_token(
+    client: TestClient, latest_code: Callable[[], str]
+) -> None:
+    sign_up(client, latest_code)
     tokens = sign_in(client)
 
     response = client.post(
@@ -112,8 +131,10 @@ def test_sign_out_revokes_the_refresh_token(client: TestClient) -> None:
     assert refreshed.status_code == 401
 
 
-def test_me_returns_the_user_for_a_valid_bearer_token(client: TestClient) -> None:
-    sign_up(client)
+def test_me_returns_the_user_for_a_valid_bearer_token(
+    client: TestClient, latest_code: Callable[[], str]
+) -> None:
+    sign_up(client, latest_code)
     tokens = sign_in(client)
 
     response = client.get(
@@ -133,8 +154,10 @@ def test_me_rejects_a_bad_bearer_token(client: TestClient) -> None:
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-def test_me_rejects_an_expired_bearer_token(client: TestClient, db: Session) -> None:
-    sign_up(client)
+def test_me_rejects_an_expired_bearer_token(
+    client: TestClient, db: Session, latest_code: Callable[[], str]
+) -> None:
+    sign_up(client, latest_code)
     user = service.get_user_by_email(db, "ada@example.com")
     assert user is not None
     past = datetime.now(UTC) - timedelta(hours=1)

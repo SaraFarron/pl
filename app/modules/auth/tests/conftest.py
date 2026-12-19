@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+import re
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +10,38 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.db import Base, get_db
 from app.main import app
-from app.modules.auth import models  # noqa: F401  # registers the tables on Base.metadata
+from app.modules.auth import (
+    mail,
+    models,  # noqa: F401  # registers the tables on Base.metadata
+)
+from app.modules.auth.ratelimit import limiter
+
+Outbox = list[tuple[str, str, str]]  # (to, subject, body)
+
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch: pytest.MonkeyPatch) -> Outbox:
+    # No test sends real email. Every message lands here instead.
+    sent: Outbox = []
+    monkeypatch.setattr(
+        mail, "send_email", lambda to, subject, body: sent.append((to, subject, body))
+    )
+    return sent
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits() -> None:
+    limiter.reset()
+
+
+@pytest.fixture
+def latest_code(outbox: Outbox) -> Callable[[], str]:
+    def latest() -> str:
+        match = re.search(r"\b(\d{6})\b", outbox[-1][2])
+        assert match is not None
+        return match.group(1)
+
+    return latest
 
 
 @pytest.fixture

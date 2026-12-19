@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     github_client_secret: str | None = None  # module:auth
     google_client_id: str | None = None  # module:auth
     google_client_secret: str | None = None  # module:auth
+    smtp_host: str | None = None  # module:auth
+    smtp_port: int = 25  # module:auth
+    smtp_from: str | None = None  # module:auth
+    telegram_bot_token: str | None = None  # module:auth
+    telegram_bot_username: str | None = None  # module:auth
     finance_fx_url: str = "https://api.frankfurter.dev/v1"  # module:finance
 
 

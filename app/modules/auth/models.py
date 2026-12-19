@@ -14,8 +14,11 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(254), unique=True)
-    # NULL for accounts created by OAuth. Password sign in refuses them.
+    # NULL for Telegram accounts, which share no email. Unique when set.
+    email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    # NULL until the email is proven with a code or by a verified provider email.
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # NULL for accounts created by OAuth or Telegram. Password sign in refuses them.
     password_hash: Mapped[str | None] = mapped_column(String(255))
     name: Mapped[str | None] = mapped_column(String(200))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -47,6 +50,23 @@ class RefreshToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+
+class EmailCode(Base):
+    __tablename__ = "email_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # "verify" or "reset". A code for one purpose never works for the other.
+    purpose: Mapped[str] = mapped_column(String(16))
+    # HMAC of the six digit code. The code itself is never stored.
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
