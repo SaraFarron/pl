@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}{{ _("Transactions") }}{% endblock %}
+
+{% block content %}
+<main class="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
+  {% include "finance/partials/nav.html" %}
+  <section class="card bg-base-100 shadow">
+    <div class="card-body">
+      <h2 class="card-title">{{ _("Transactions") }}</h2>
+      {% if transactions %}
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ _("Date") }}</th>
+              <th>{{ _("Category") }}</th>
+              <th class="text-right">{{ _("Amount") }}</th>
+              <th class="text-right">{{ default_currency }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          {% for transaction in transactions %}
+          {% include "finance/partials/transaction_row.html" %}
+          {% endfor %}
+        </table>
+      </div>
+      {% if pages > 1 %}
+      <div class="join self-center">
+        {% if page > 1 %}
+        <a href="/transactions?page={{ page - 1 }}" class="join-item btn">{{ _("Previous") }}</a>
+        {% else %}
+        <span class="join-item btn btn-disabled">{{ _("Previous") }}</span>
+        {% endif %}
+        <span class="join-item btn btn-ghost no-animation">{{ _("Page {page} of {pages}", page=page, pages=pages) }}</span>
+        {% if page < pages %}
+        <a href="/transactions?page={{ page + 1 }}" class="join-item btn">{{ _("Next") }}</a>
+        {% else %}
+        <span class="join-item btn btn-disabled">{{ _("Next") }}</span>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="opacity-70">{{ _("No entries yet.") }}</p>
+      {% endif %}
+    </div>
+  </section>
+</main>
+{% endblock %}

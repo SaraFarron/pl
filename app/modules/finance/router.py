@@ -244,6 +244,147 @@ def delete_transaction(
     return HTMLResponse("")
 
 
+def _owned_transaction(db: Session, user: User, transaction_id: int) -> Transaction:
+    transaction = service.get_transaction(db, user, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=404)
+    return transaction
+
+
+def _transaction_row(
+    request: Request, db: Session, user: User, transaction: Transaction
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "finance/partials/transaction_row.html",
+        {
+            "transaction": transaction,
+            "default_currency": service.get_default_currency(db, user),
+        },
+    )
+
+
+def _transaction_edit(
+    request: Request,
+    db: Session,
+    user: User,
+    transaction: Transaction,
+    values: dict[str, str],
+    error: str | None = None,
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "finance/partials/transaction_edit.html",
+        {
+            "transaction": transaction,
+            "values": values,
+            "error": error,
+            "currencies": fx.CURRENCIES,
+            "today": service.today().isoformat(),
+        },
+    )
+
+
+@router.get("/transactions", response_class=HTMLResponse, response_model=None)
+def transactions_list(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    page: Annotated[int, Query(ge=1)] = 1,
+) -> Response:
+    if user is None:
+        return RedirectResponse("/sign-in", status_code=303)
+    rows, current, pages = service.transactions_page(db, user, page)
+    return templates.TemplateResponse(
+        request,
+        "finance/transactions.html",
+        {
+            "transactions": rows,
+            "page": current,
+            "pages": pages,
+            "default_currency": service.get_default_currency(db, user),
+        },
+    )
+
+
+# The int convertor stops these from matching /transactions/import.
+@router.get(
+    "/transactions/{transaction_id:int}",
+    response_class=HTMLResponse,
+    response_model=None,
+)
+def transaction_row(
+    transaction_id: int, request: Request, db: DbSession, user: CurrentUser
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    transaction = _owned_transaction(db, user, transaction_id)
+    return _transaction_row(request, db, user, transaction)
+
+
+@router.get(
+    "/transactions/{transaction_id:int}/edit",
+    response_class=HTMLResponse,
+    response_model=None,
+)
+def transaction_edit_form(
+    transaction_id: int, request: Request, db: DbSession, user: CurrentUser
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    transaction = _owned_transaction(db, user, transaction_id)
+    values = {
+        "kind": transaction.kind,
+        "occurred_on": transaction.occurred_on.isoformat(),
+        "amount": str(transaction.amount),
+        "currency": transaction.currency,
+        "category": transaction.category,
+    }
+    return _transaction_edit(request, db, user, transaction, values)
+
+
+@router.post(
+    "/transactions/{transaction_id:int}",
+    response_class=HTMLResponse,
+    response_model=None,
+)
+def save_transaction(
+    transaction_id: int,
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    kind: Annotated[str, Form()] = "",
+    occurred_on: Annotated[str, Form()] = "",
+    amount: Annotated[str, Form()] = "",
+    currency: Annotated[str, Form()] = "",
+    category: Annotated[str, Form()] = "",
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    transaction = _owned_transaction(db, user, transaction_id)
+    values = {
+        "kind": kind,
+        "occurred_on": occurred_on,
+        "amount": amount,
+        "currency": currency,
+        "category": category,
+    }
+    try:
+        service.update_transaction(
+            db,
+            user,
+            transaction,
+            kind=kind,
+            amount=service.parse_amount(amount),
+            currency=currency,
+            occurred_on=service.parse_day(occurred_on),
+            category=category,
+        )
+    except FinanceError as exc:
+        return _transaction_edit(request, db, user, transaction, values, str(exc))
+    return _transaction_row(request, db, user, transaction)
+
+
 def _import_preview(
     request: Request, rows: list[csv_import.ImportRow], error: str | None = None
 ) -> Response:

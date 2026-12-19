@@ -1,0 +1,14 @@
+<tbody id="transaction-{{ transaction.id }}">
+  <tr>
+    <td class="whitespace-nowrap">{{ transaction.occurred_on.isoformat() }}</td>
+    <td class="max-w-xs truncate">{{ transaction.category }}</td>
+    <td class="whitespace-nowrap text-right tabular-nums">{{ transaction.amount|money }} {{ transaction.currency }}</td>
+    <td class="whitespace-nowrap text-right tabular-nums {{ 'text-success' if transaction.kind == 'income' else 'text-error' }}">
+      {{ '+' if transaction.kind == 'income' else '-' }}{{ transaction.amount_default|money }}
+    </td>
+    <td class="text-right">
+      <button type="button" hx-get="/transactions/{{ transaction.id }}/edit" hx-target="#transaction-{{ transaction.id }}" hx-swap="outerHTML"
+              class="btn btn-ghost btn-xs" aria-label="{{ _('Edit {name}', name=transaction.category) }}">{{ _("Edit") }}</button>
+    </td>
+  </tr>
+</tbody>

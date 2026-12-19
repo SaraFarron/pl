@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -16,6 +17,7 @@ MAX_CATEGORY_LENGTH = 64
 MAX_AMOUNT = Decimal("999999999999.99")
 SUGGESTION_LIMIT = 8
 RECENT_LIMIT = 10
+TRANSACTIONS_PAGE_SIZE = 50
 CENT = Decimal("0.01")
 # Rows per INSERT batch. Each batch is flushed; the commit comes once, at the end.
 BATCH_SIZE = 500
@@ -272,6 +274,83 @@ def recent_transactions(db: Session, user: User) -> list[Transaction]:
         .limit(RECENT_LIMIT)
     )
     return list(db.scalars(query))
+
+
+def get_transaction(db: Session, user: User, transaction_id: int) -> Transaction | None:
+    return db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id, Transaction.user_id == user.id
+        )
+    )
+
+
+def transactions_page(
+    db: Session, user: User, page: int
+) -> tuple[list[Transaction], int, int]:
+    """One page of the user's transactions, newest first.
+
+    Returns the rows, the page shown (the last one if `page` is past the end),
+    and the page count.
+    """
+    total = db.scalar(
+        select(func.count(Transaction.id)).where(Transaction.user_id == user.id)
+    )
+    pages = max(1, math.ceil((total or 0) / TRANSACTIONS_PAGE_SIZE))
+    page = min(page, pages)
+    query = (
+        select(Transaction)
+        .where(Transaction.user_id == user.id)
+        .order_by(Transaction.occurred_on.desc(), Transaction.id.desc())
+        .offset((page - 1) * TRANSACTIONS_PAGE_SIZE)
+        .limit(TRANSACTIONS_PAGE_SIZE)
+    )
+    return list(db.scalars(query)), page, pages
+
+
+def update_transaction(
+    db: Session,
+    user: User,
+    transaction: Transaction,
+    *,
+    kind: str,
+    amount: Decimal,
+    currency: str,
+    occurred_on: date,
+    category: str,
+) -> Transaction:
+    """Change a saved transaction.
+
+    Its rate is fetched again only if the date or currency changes. Checks and
+    fetches come before the first change, so a refused edit changes nothing.
+    """
+    entry = check_entry(
+        kind=kind,
+        amount=amount,
+        currency=currency,
+        occurred_on=occurred_on,
+        category=category,
+    )
+    rate = transaction.rate
+    if (entry.occurred_on, entry.currency) != (
+        transaction.occurred_on,
+        transaction.currency,
+    ):
+        try:
+            rates = fx.rates_for(
+                [(entry.occurred_on, entry.currency)], get_default_currency(db, user)
+            )
+        except fx.FxError as exc:
+            raise FinanceError(str(exc)) from exc
+        rate = rates[(entry.occurred_on, entry.currency)]
+    transaction.kind = entry.kind
+    transaction.occurred_on = entry.occurred_on
+    transaction.amount = entry.amount
+    transaction.currency = entry.currency
+    transaction.rate = rate
+    transaction.amount_default = _convert(entry.amount, rate)
+    transaction.category = entry.category
+    db.commit()
+    return transaction
 
 
 def delete_transaction(db: Session, user: User, transaction_id: int) -> bool:
