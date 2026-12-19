@@ -1,17 +1,17 @@
 <section id="finance-settings" class="card bg-base-100 shadow">
   <form hx-post="/settings" hx-target="#finance-settings" hx-swap="outerHTML" class="card-body gap-4">
-    <h2 class="card-title">Default currency</h2>
-    <p class="text-sm opacity-70">Each entry is converted to this currency when you add it. Changing it converts your existing entries too.</p>
+    <h2 class="card-title">{{ _("Default currency") }}</h2>
+    <p class="text-sm opacity-70">{{ _("Each entry is converted to this currency when you add it. Changing it converts your existing entries too.") }}</p>
     {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
     {% if message %}<div role="status" class="alert alert-success">{{ message }}</div>{% endif %}
     <label class="fieldset">
-      <span class="label">Currency</span>
+      <span class="label">{{ _("Currency") }}</span>
       <select name="currency" class="select w-full">
         {% for code in currencies %}
         <option value="{{ code }}" {% if code == default_currency %}selected{% endif %}>{{ code }}</option>
         {% endfor %}
       </select>
     </label>
-    <button type="submit" class="btn btn-primary">Save</button>
+    <button type="submit" class="btn btn-primary">{{ _("Save") }}</button>
   </form>
 </section>

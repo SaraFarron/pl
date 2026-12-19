@@ -5,6 +5,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, NamedTuple
 
+from app.core.i18n import format_month
+
 TOP_CATEGORIES = 6
 OTHER = "Other"
 
@@ -130,7 +132,7 @@ def chart_payload(dashboard: Dashboard, currency: str) -> dict[str, Any]:
     rows = dashboard.months
     return {
         "currency": currency,
-        "labels": [row.month.strftime("%b %Y") for row in rows],
+        "labels": [format_month(row.month) for row in rows],
         "income": [_number(row.income) for row in rows],
         "expenses": [_number(row.expenses) for row in rows],
         "profit": [_number(row.profit) for row in rows],

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Dashboard{% endblock %}
+{% block title %}{{ _("Dashboard") }}{% endblock %}
 
 {% block content %}
 <main class="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
@@ -8,14 +8,14 @@
 
   <form method="get" action="/" class="flex flex-wrap items-end gap-3">
     <label class="fieldset">
-      <span class="label">From</span>
+      <span class="label">{{ _("From") }}</span>
       <input type="month" name="from" value="{{ start }}" class="input">
     </label>
     <label class="fieldset">
-      <span class="label">To</span>
+      <span class="label">{{ _("To") }}</span>
       <input type="month" name="to" value="{{ end }}" class="input">
     </label>
-    <button type="submit" class="btn btn-primary">Show</button>
+    <button type="submit" class="btn btn-primary">{{ _("Show") }}</button>
   </form>
 
   <div class="flex flex-wrap gap-2">
@@ -26,24 +26,24 @@
 
   <div class="stats stats-vertical w-full shadow md:stats-horizontal">
     <div class="stat">
-      <div class="stat-title">Income</div>
+      <div class="stat-title">{{ _("Income") }}</div>
       <div class="stat-value text-2xl">{{ d.income|money }}</div>
       <div class="stat-desc">{{ currency }}</div>
     </div>
     <div class="stat">
-      <div class="stat-title">Expenses</div>
+      <div class="stat-title">{{ _("Expenses") }}</div>
       <div class="stat-value text-2xl">{{ d.expenses|money }}</div>
       <div class="stat-desc">{{ currency }}</div>
     </div>
     <div class="stat">
-      <div class="stat-title">Profit</div>
+      <div class="stat-title">{{ _("Profit") }}</div>
       <div class="stat-value text-2xl">{{ d.profit|money }}</div>
       <div class="stat-desc">{{ currency }}</div>
     </div>
     <div class="stat">
-      <div class="stat-title">Savings rate</div>
+      <div class="stat-title">{{ _("Savings rate") }}</div>
       <div class="stat-value text-2xl">{{ d.margin|pct }}</div>
-      <div class="stat-desc">profit / income</div>
+      <div class="stat-desc">{{ _("profit / income") }}</div>
     </div>
   </div>
 
@@ -51,52 +51,52 @@
   <div class="grid gap-6 md:grid-cols-2">
     <section class="card bg-base-100 shadow md:col-span-2">
       <div class="card-body">
-        <h2 class="card-title">Income, expenses and profit by month</h2>
-        <div class="h-80"><canvas id="chart-monthly" role="img" aria-label="Income, expenses and profit by month"></canvas></div>
+        <h2 class="card-title">{{ _("Income, expenses and profit by month") }}</h2>
+        <div class="h-80"><canvas id="chart-monthly" role="img" aria-label="{{ _('Income, expenses and profit by month') }}"></canvas></div>
       </div>
     </section>
     <section class="card bg-base-100 shadow">
       <div class="card-body">
-        <h2 class="card-title">Expenses by category</h2>
-        <div class="h-72"><canvas id="chart-categories" role="img" aria-label="Expenses by category"></canvas></div>
+        <h2 class="card-title">{{ _("Expenses by category") }}</h2>
+        <div class="h-72"><canvas id="chart-categories" role="img" aria-label="{{ _('Expenses by category') }}"></canvas></div>
       </div>
     </section>
     <section class="card bg-base-100 shadow">
       <div class="card-body">
-        <h2 class="card-title">Cumulative profit</h2>
-        <div class="h-72"><canvas id="chart-cumulative" role="img" aria-label="Cumulative profit by month"></canvas></div>
+        <h2 class="card-title">{{ _("Cumulative profit") }}</h2>
+        <div class="h-72"><canvas id="chart-cumulative" role="img" aria-label="{{ _('Cumulative profit by month') }}"></canvas></div>
       </div>
     </section>
     <section class="card bg-base-100 shadow">
       <div class="card-body">
-        <h2 class="card-title">Savings rate by month</h2>
-        <div class="h-72"><canvas id="chart-margin" role="img" aria-label="Savings rate by month, percent"></canvas></div>
+        <h2 class="card-title">{{ _("Savings rate by month") }}</h2>
+        <div class="h-72"><canvas id="chart-margin" role="img" aria-label="{{ _('Savings rate by month, percent') }}"></canvas></div>
       </div>
     </section>
     <section class="card bg-base-100 shadow">
       <div class="card-body">
-        <h2 class="card-title">Income change on last year</h2>
-        <div class="h-72"><canvas id="chart-yoy" role="img" aria-label="Income change against the same month last year, percent"></canvas></div>
+        <h2 class="card-title">{{ _("Income change on last year") }}</h2>
+        <div class="h-72"><canvas id="chart-yoy" role="img" aria-label="{{ _('Income change against the same month last year, percent') }}"></canvas></div>
       </div>
     </section>
   </div>
   {% else %}
-  <div role="status" class="alert">No income or expenses in this period. <a href="/add" class="link">Add an entry</a>.</div>
+  <div role="status" class="alert">{{ _("No income or expenses in this period.") }} <a href="/add" class="link">{{ _("Add an entry") }}</a>.</div>
   {% endif %}
 
   <details class="collapse collapse-arrow bg-base-100 shadow">
-    <summary class="collapse-title font-medium">Table view</summary>
+    <summary class="collapse-title font-medium">{{ _("Table view") }}</summary>
     <div class="collapse-content space-y-6 overflow-x-auto">
       <table class="table table-sm tabular-nums">
         <thead>
           <tr>
-            <th>Month</th><th>Income</th><th>Expenses</th><th>Profit</th><th>Savings rate</th><th>Cumulative profit</th><th>Income vs last year</th>
+            <th>{{ _("Month") }}</th><th>{{ _("Income") }}</th><th>{{ _("Expenses") }}</th><th>{{ _("Profit") }}</th><th>{{ _("Savings rate") }}</th><th>{{ _("Cumulative profit") }}</th><th>{{ _("Income vs last year") }}</th>
           </tr>
         </thead>
         <tbody>
           {% for row in d.months %}
           <tr>
-            <td>{{ row.month.strftime('%b %Y') }}</td>
+            <td>{{ row.month|month }}</td>
             <td>{{ row.income|money }}</td>
             <td>{{ row.expenses|money }}</td>
             <td>{{ row.profit|money }}</td>
@@ -108,7 +108,7 @@
         </tbody>
       </table>
       <table class="table table-sm tabular-nums">
-        <thead><tr><th>Category</th><th>Expenses ({{ currency }})</th></tr></thead>
+        <thead><tr><th>{{ _("Category") }}</th><th>{{ _("Expenses") }} ({{ currency }})</th></tr></thead>
         <tbody>
           {% for name, amount in d.categories %}
           <tr><td>{{ name }}</td><td>{{ amount|money }}</td></tr>
@@ -123,9 +123,10 @@
 <script id="finance-chart-data" type="application/json">{{ chart_json|safe }}</script>
 <script>
   (() => {
+    const text = {{ {"income": _("Income"), "expenses": _("Expenses"), "profit": _("Profit"), "cumulative": _("Cumulative profit"), "margin": _("Savings rate"), "yoy": _("Income vs last year")}|tojson }};
     const draw = () => {
       const p = JSON.parse(document.getElementById("finance-chart-data").textContent);
-      const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const dark = document.documentElement.dataset.theme === "dark";
       // Categorical slots 1-6 and the neutral "Other" gray, from the dataviz palette.
       const palette = dark
         ? ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"]
@@ -157,9 +158,9 @@
         data: {
           labels: p.labels,
           datasets: [
-            { type: "bar", label: "Income", data: p.income, backgroundColor: palette[0], borderRadius: 4 },
-            { type: "bar", label: "Expenses", data: p.expenses, backgroundColor: palette[1], borderRadius: 4 },
-            { type: "line", label: "Profit", data: p.profit, borderColor: palette[2], backgroundColor: palette[2], ...point },
+            { type: "bar", label: text.income, data: p.income, backgroundColor: palette[0], borderRadius: 4 },
+            { type: "bar", label: text.expenses, data: p.expenses, backgroundColor: palette[1], borderRadius: 4 },
+            { type: "line", label: text.profit, data: p.profit, borderColor: palette[2], backgroundColor: palette[2], ...point },
           ],
         },
         options: cartesian(p.currency),
@@ -181,27 +182,39 @@
 
       charts.push(new Chart(document.getElementById("chart-cumulative"), {
         type: "line",
-        data: { labels: p.labels, datasets: [{ label: "Cumulative profit", data: p.cumulative, borderColor: palette[0], backgroundColor: palette[0], ...point }] },
+        data: { labels: p.labels, datasets: [{ label: text.cumulative, data: p.cumulative, borderColor: palette[0], backgroundColor: palette[0], ...point }] },
         options: single(p.currency),
       }));
 
       charts.push(new Chart(document.getElementById("chart-margin"), {
         type: "bar",
-        data: { labels: p.labels, datasets: [{ label: "Savings rate", data: p.margin, backgroundColor: palette[0], borderRadius: 4 }] },
+        data: { labels: p.labels, datasets: [{ label: text.margin, data: p.margin, backgroundColor: palette[0], borderRadius: 4 }] },
         options: single("%", percent),
       }));
 
       charts.push(new Chart(document.getElementById("chart-yoy"), {
         type: "line",
-        data: { labels: p.labels, datasets: [{ label: "Income vs last year", data: p.yoy, borderColor: palette[0], backgroundColor: palette[0], spanGaps: false, ...point }] },
+        data: { labels: p.labels, datasets: [{ label: text.yoy, data: p.yoy, borderColor: palette[0], backgroundColor: palette[0], spanGaps: false, ...point }] },
         options: single("%", percent),
       }));
 
       window.financeCharts = charts;
     };
-    // The chart library loads with defer. A boosted navigation has no loading state.
+    // Redraw in the new colors. A boosted visit runs this script again, so replace the old listener.
+    document.removeEventListener("themechange", window.financeRedraw);
+    window.financeRedraw = () => {
+      if (document.getElementById("finance-chart-data")) draw();
+    };
+    document.addEventListener("themechange", window.financeRedraw);
+    // The chart library loads with defer, so the first draw waits for DOMContentLoaded.
+    // A boosted navigation runs this script during the swap. htmx then copies attributes
+    // from the new markup onto the canvases and drops the size Chart.js set, so draw after settle.
+    const onSettle = () => {
+      document.body.removeEventListener("htmx:afterSettle", onSettle);
+      if (document.getElementById("finance-chart-data")) draw();
+    };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", draw);
-    else draw();
+    else document.body.addEventListener("htmx:afterSettle", onSettle);
   })();
 </script>
 {% endif %}

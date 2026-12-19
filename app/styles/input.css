@@ -5,3 +5,9 @@
 }
 
 @source "../templates";
+
+/* The theme button shows the icon of the theme a click switches to. */
+[data-theme="dark"] .theme-moon,
+[data-theme="light"] .theme-sun {
+  display: none;
+}

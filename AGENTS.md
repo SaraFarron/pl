@@ -27,8 +27,10 @@ First time: `cp .env.example .env`. Set `POSTGRES_PASSWORD` and use the same pas
 - `app/main.py`: creates the app, mounts `/static`, and includes the routers.
 - `app/core/config.py`: `Settings` (pydantic-settings). New settings are fields here.
 - `app/core/db.py`: `engine`, `SessionLocal`, `Base` (DeclarativeBase), and `get_db`.
-- `app/core/templates.py`: the shared `templates` object.
-- `app/routes/`: core routes, one module each: `health.py`, `partials.py`.
+- `app/core/templates.py`: the shared `templates` object. It adds `_()`, `ngettext()`, `languages`, and `current_language()` as Jinja globals, and the `month` filter.
+- `app/core/i18n.py`: languages, the message catalogs, and the per-request language (a ContextVar set by the middleware in `app/main.py`).
+- `app/locales/<lang>.json`: core translations. Each module adds `app/modules/<name>/locales/<lang>.json`.
+- `app/routes/`: core routes, one module each: `health.py`, `partials.py`, `locale.py` (`/lang/<code>` sets the language cookie).
 - `app/modules/registry.py`: `ROUTERS`, the list of module routers.
 - `app/templates/`: `base.html`, pages, and `partials/` (htmx fragments).
 - `app/styles/input.css`: Tailwind entry point, with the daisyUI plugin and its themes. `app/static/app.css` is generated and gitignored.
@@ -134,6 +136,8 @@ Choices made where the template spec was silent:
 20. `copier.yml` replaces copier's default `_exclude`, so the defaults are repeated there. Local artifacts (`.venv`, `bin`, caches, `.env`, generated CSS) are excluded from generated projects.
 21. `README.md` is shared by the template and generated projects. It is plain Markdown, so GitHub renders it in the template repo.
 22. `.copier-answers.yml.jinja` is a file outside the layout. Copier writes the answers file only when the template ships it, and `copier update` needs that file.
+23. Localization: English is the message key, so `_("Save")` shows English when no translation exists. Russian is the only extra language (`LANGUAGES` in `app/core/i18n.py`). The language is the `lang` cookie if set, else the first supported language in `Accept-Language`, and the header toggle sets the cookie. `/api/` responses stay English. A new message needs a `ru.json` entry; `tests/test_i18n.py` fails when one is missing. Plural entries are lists of forms (one, few, many) under the singular key.
+24. Theme: a button in the header switches light and dark, saved in `localStorage` under `theme`. The inline script in `base.html` sets `data-theme` before first paint, so the OS setting applies until the user chooses.
 23. daisyUI is the component and theme layer. The themes are generic built-ins, `light` (default) and `dark` (`prefers-color-scheme`), so no brand's look is copied. Switch themes in the `@plugin` block of `app/styles/input.css`. Use daisyUI classes (`btn`, `card`) and theme colors (`bg-base-100`, `text-base-content`), not hard-coded palette colors, so a theme change restyles the whole app.
 24. The finance module charts use Chart.js 4.5.1 (about 200 KB minified), vendored so the app runs offline. Plotly.js is several MB. The finance tests replace the rate APIs with a fake, so `make test` makes no network calls.
 25. Finance rates: the ECB via Frankfurter (`settings.finance_fx_url`) for all pairs without RUB. RUB pairs use the Bank of Russia daily XML (`fx.CBR_URL`), with the same CBR table on both legs. The ECB has no RUB. CBR lacks ILS, ISK, MXN, MYR, and PHP, so RUB pairs with those bridge through EUR. Rates are not cached across restarts.

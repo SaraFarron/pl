@@ -1,6 +1,6 @@
 <section id="recent-transactions" class="card bg-base-100 shadow" {% if oob %}hx-swap-oob="true"{% endif %}>
   <div class="card-body">
-    <h2 class="card-title">Recent</h2>
+    <h2 class="card-title">{{ _("Recent") }}</h2>
     {% if recent %}
     <ul class="divide-y">
       {% for t in recent %}
@@ -16,13 +16,13 @@
             {{ '+' if t.kind == 'income' else '-' }}{{ t.amount_default|money }} {{ default_currency }}
           </span>
           <button type="button" hx-delete="/transactions/{{ t.id }}" hx-target="#transaction-{{ t.id }}" hx-swap="outerHTML"
-                  hx-confirm="Delete this entry?" class="btn btn-ghost btn-xs" aria-label="Delete {{ t.category }}">✕</button>
+                  hx-confirm="{{ _('Delete this entry?') }}" class="btn btn-ghost btn-xs" aria-label="{{ _('Delete {name}', name=t.category) }}">✕</button>
         </div>
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="opacity-70">No entries yet.</p>
+    <p class="opacity-70">{{ _("No entries yet.") }}</p>
     {% endif %}
   </div>
 </section>

@@ -8,7 +8,7 @@
   }
 }" @click.outside="$refs.list.style.display = 'none'" @keydown.escape="$refs.list.style.display = 'none'">
   <input x-ref="input" id="{{ kind }}-category" name="category" type="text" value="{{ value }}"
-         required maxlength="64" autocomplete="off" placeholder="Category, e.g. sports" class="input w-full"
+         required maxlength="64" autocomplete="off" placeholder="{{ _('Category, e.g. sports') }}" class="input w-full"
          hx-get="/transactions/suggest?kind={{ kind }}" hx-trigger="input changed delay:150ms, focus"
          hx-target="#{{ kind }}-suggestions" hx-swap="innerHTML"
          @input="$refs.list.style.display = ''" @focus="$refs.list.style.display = ''"

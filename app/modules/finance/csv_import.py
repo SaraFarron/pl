@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
+from app.core.i18n import gettext as _
 from app.modules.auth.models import User
 from app.modules.finance import service
 from app.modules.finance.service import FinanceError, NewEntry
@@ -42,27 +43,30 @@ def _normalized(cells: Mapping[str, str]) -> dict[str, str]:
 
 def read_rows(content: bytes) -> list[dict[str, str]]:
     if len(content) > MAX_BYTES:
-        raise FinanceError("That file is too large. Keep it under 1 MB.")
+        raise FinanceError(_("That file is too large. Keep it under 1 MB."))
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise FinanceError("Save the file as UTF-8 text and try again.") from None
+        raise FinanceError(_("Save the file as UTF-8 text and try again.")) from None
     reader = csv.reader(io.StringIO(text, newline=""))
     table = [row for row in reader if any(cell.strip() for cell in row)]
     if not table:
-        raise FinanceError("The file is empty.")
+        raise FinanceError(_("The file is empty."))
     header = [cell.strip().lower() for cell in table[0]]
     missing = [name for name in COLUMNS if name not in header]
     if missing:
         raise FinanceError(
-            f"The file needs the columns {', '.join(COLUMNS)}. "
-            f"Missing: {', '.join(missing)}."
+            _(
+                "The file needs the columns {columns}. Missing: {missing}.",
+                columns=", ".join(COLUMNS),
+                missing=", ".join(missing),
+            )
         )
     body = table[1:]
     if not body:
-        raise FinanceError("The file has no rows below the header.")
+        raise FinanceError(_("The file has no rows below the header."))
     if len(body) > MAX_ROWS:
-        raise FinanceError(f"Import at most {MAX_ROWS} rows at a time.")
+        raise FinanceError(_("Import at most {limit} rows at a time.", limit=MAX_ROWS))
     positions = {name: header.index(name) for name in COLUMNS}
     return [
         _normalized(
@@ -85,7 +89,7 @@ def rows_from_form(form: FormData) -> list[ImportRow]:
     skipped = set(_texts(form, "skip"))
     count = len(columns["occurred_on"])
     if any(len(values) != count for values in columns.values()):
-        raise FinanceError("The preview is out of date. Upload the file again.")
+        raise FinanceError(_("The preview is out of date. Upload the file again."))
     return [
         ImportRow(
             values=_normalized({name: columns[name][index] for name in COLUMNS}),

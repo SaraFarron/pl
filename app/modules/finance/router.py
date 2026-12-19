@@ -19,6 +19,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core.i18n import format_amount, format_month
+from app.core.i18n import gettext as _
 from app.core.templates import templates
 from app.modules.auth.deps import CurrentUser, DbSession, RequiredUser
 from app.modules.auth.models import User
@@ -28,8 +30,11 @@ from app.modules.finance.service import FinanceError, NewEntry
 
 router = APIRouter()
 
-templates.env.filters["money"] = lambda value: f"{value:,.2f}"
-templates.env.filters["pct"] = lambda value: "–" if value is None else f"{value:.1f}%"
+templates.env.filters["money"] = lambda value: format_amount(f"{value:,.2f}")
+templates.env.filters["pct"] = lambda value: (
+    "–" if value is None else format_amount(f"{value:.1f}%")
+)
+templates.env.filters["month"] = format_month
 
 
 @dataclass
@@ -76,8 +81,11 @@ def _entry_result(
 
 
 def _added_message(transaction: Transaction, default: str) -> str:
-    message = (
-        f"Added {transaction.category}: {transaction.amount} {transaction.currency}"
+    message = _(
+        "Added {category}: {amount} {currency}",
+        category=transaction.category,
+        amount=transaction.amount,
+        currency=transaction.currency,
     )
     if transaction.currency != default:
         message += f" = {transaction.amount_default} {default}"
@@ -105,7 +113,7 @@ def _presets(this_month: date, earliest: date) -> list[tuple[str, str, str]]:
     last = this_month.strftime("%Y-%m")
 
     def span(label: str, first: date) -> tuple[str, str, str]:
-        return label, first.strftime("%Y-%m"), last
+        return _(label), first.strftime("%Y-%m"), last
 
     return [
         span("3 months", analytics.add_months(this_month, -2)),
@@ -177,7 +185,7 @@ def add_transaction(
     if user is None:
         return _sign_in_required(request)
     if kind not in service.KINDS:
-        raise HTTPException(status_code=400, detail="Unknown kind.")
+        raise HTTPException(status_code=400, detail=_("Unknown kind."))
     values = {
         "amount": amount,
         "currency": currency,
@@ -217,7 +225,7 @@ def suggest_categories(
     if user is None:
         return _sign_in_required(request)
     if kind not in service.KINDS:
-        raise HTTPException(status_code=400, detail="Unknown kind.")
+        raise HTTPException(status_code=400, detail=_("Unknown kind."))
     names = service.suggest_categories(db, user, kind, category)
     return templates.TemplateResponse(
         request, "finance/partials/suggestions.html", {"names": names}
@@ -292,12 +300,12 @@ async def save_import(request: Request, db: DbSession, user: CurrentUser) -> Res
     csv_import.flag_duplicates(db, user, rows)
     if any(row.error is not None for row in rows):
         return _import_preview(
-            request, rows, error="Fix or skip the highlighted rows, then save again."
+            request, rows, error=_("Fix or skip the highlighted rows, then save again.")
         )
     entries = [row.entry for row in rows if row.entry is not None]
     if not entries:
         return _import_preview(
-            request, rows, error="Nothing to save. Leave at least one row unskipped."
+            request, rows, error=_("Nothing to save. Leave at least one row unskipped.")
         )
     try:
         await run_in_threadpool(service.add_entries, db, user, entries)
@@ -375,8 +383,9 @@ def save_settings(
     except FinanceError as exc:
         error = str(exc)
     else:
-        message = (
-            f"Default currency is now {currency}. Existing entries were converted."
+        message = _(
+            "Default currency is now {currency}. Existing entries were converted.",
+            currency=currency,
         )
     return templates.TemplateResponse(
         request,
@@ -541,7 +550,7 @@ def edit_debt(
     except FinanceError as exc:
         context = _debt_context(db, user, debt, details=details, error=str(exc))
     else:
-        context = _debt_context(db, user, debt, message="Saved.")
+        context = _debt_context(db, user, debt, message=_("Saved."))
     return templates.TemplateResponse(
         request, "finance/partials/debt_details.html", context
     )
@@ -573,7 +582,7 @@ def add_balance(
     except FinanceError as exc:
         context = _debt_context(db, user, debt, balance=balance, error=str(exc))
     else:
-        context = _debt_context(db, user, debt, message="Balance recorded.")
+        context = _debt_context(db, user, debt, message=_("Balance recorded."))
     return templates.TemplateResponse(
         request, "finance/partials/debt_panel.html", context
     )
@@ -605,7 +614,7 @@ def add_payment(
     except FinanceError as exc:
         context = _debt_context(db, user, debt, payment=payment, error=str(exc))
     else:
-        context = _debt_context(db, user, debt, message="Payment recorded.")
+        context = _debt_context(db, user, debt, message=_("Payment recorded."))
     return templates.TemplateResponse(
         request, "finance/partials/debt_panel.html", context
     )

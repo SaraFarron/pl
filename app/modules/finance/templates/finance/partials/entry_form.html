@@ -1,19 +1,19 @@
 <section id="{{ form.kind }}-card" class="card bg-base-100 shadow">
   <form x-data hx-post="/transactions" hx-target="#{{ form.kind }}-card" hx-swap="outerHTML" class="card-body gap-4">
-    <h2 class="card-title">{{ form.kind|capitalize }}</h2>
+    <h2 class="card-title">{{ _(form.kind|capitalize) }}</h2>
     <input type="hidden" name="kind" value="{{ form.kind }}">
     {% if form.error %}<div role="alert" class="alert alert-error">{{ form.error }}</div>{% endif %}
     {% if form.message %}<div role="status" class="alert alert-success">{{ form.message }}</div>{% endif %}
     <div class="flex gap-2">
       <label class="fieldset flex-1">
-        <span class="label">Amount</span>
+        <span class="label">{{ _("Amount") }}</span>
         <input id="{{ form.kind }}-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required
                value="{{ form.values.amount }}" placeholder="0.00" class="input w-full text-lg"
                {% if form.kind == 'expense' %}autofocus{% endif %}
                @keydown.enter.prevent="document.getElementById('{{ form.kind }}-category').focus()">
       </label>
       <label class="fieldset w-28">
-        <span class="label">Currency</span>
+        <span class="label">{{ _("Currency") }}</span>
         <select name="currency" class="select w-full">
           {% for code in currencies %}
           <option value="{{ code }}" {% if code == form.values.currency %}selected{% endif %}>{{ code }}</option>
@@ -22,13 +22,13 @@
       </label>
     </div>
     <label class="fieldset">
-      <span class="label">Date</span>
+      <span class="label">{{ _("Date") }}</span>
       <input type="date" name="occurred_on" value="{{ form.values.occurred_on }}" max="{{ today }}" required class="input w-full">
     </label>
     <div class="fieldset">
-      <span class="label">Category</span>
+      <span class="label">{{ _("Category") }}</span>
       {% with kind = form.kind, value = form.values.category %}{% include "finance/partials/category_input.html" %}{% endwith %}
     </div>
-    <button type="submit" class="btn btn-primary w-full">Add {{ form.kind }}</button>
+    <button type="submit" class="btn btn-primary w-full">{% if form.kind == 'income' %}{{ _("Add income") }}{% else %}{{ _("Add expense") }}{% endif %}</button>
   </form>
 </section>

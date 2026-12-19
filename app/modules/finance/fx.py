@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 import httpx
 
 from app.core.config import settings
+from app.core.i18n import gettext as _
 
 # The currencies the rate sources publish, plus RUB. The ECB has no RUB, so RUB
 # pairs come from the Bank of Russia (CBR), which covers most of these too.
@@ -119,7 +120,9 @@ def _ecb_series(days: list[date], currency: str, default: str) -> dict[date, Dec
             for day, values in response.json()["rates"].items()
         }
     except (httpx.HTTPError, ValueError, KeyError, TypeError, InvalidOperation) as exc:
-        raise FxError(f"Could not get the {label} rate. Try again later.") from exc
+        raise FxError(
+            _("Could not get the {label} rate. Try again later.", label=label)
+        ) from exc
     return _latest_before(days, published, label)
 
 
@@ -149,7 +152,9 @@ def _cbr_series(days: list[date], code: str) -> dict[date, Decimal]:
         InvalidOperation,
         ValueError,
     ) as exc:
-        raise FxError(f"Could not get the {code} rate. Try again later.") from exc
+        raise FxError(
+            _("Could not get the {label} rate. Try again later.", label=code)
+        ) from exc
     return _latest_before(days, published, code)
 
 
@@ -165,7 +170,7 @@ def _cbr_codes(day: date) -> dict[str, str]:
             for valute in root.iter("Valute"):
                 _cbr_ids[valute.findtext("CharCode") or ""] = valute.get("ID") or ""
         except (httpx.HTTPError, ElementTree.ParseError, ValueError) as exc:
-            raise FxError("Could not get the RUB rate. Try again later.") from exc
+            raise FxError(_("Could not get the RUB rate. Try again later.")) from exc
     return _cbr_ids
 
 
@@ -182,6 +187,8 @@ def _latest_before(
     for day in days:
         index = bisect_right(known, day) - 1
         if index < 0:
-            raise FxError(f"Could not get the {label} rate. Try again later.")
+            raise FxError(
+                _("Could not get the {label} rate. Try again later.", label=label)
+            )
         rates[day] = published[known[index]]
     return rates

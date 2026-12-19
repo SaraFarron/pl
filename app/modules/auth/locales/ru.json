@@ -1,0 +1,22 @@
+{
+  "Account": "Аккаунт",
+  "Already have an account?": "Уже есть аккаунт?",
+  "An account with this email already exists.": "Аккаунт с таким email уже существует.",
+  "Continue with GitHub": "Продолжить с GitHub",
+  "Continue with Google": "Продолжить с Google",
+  "Email": "Email",
+  "Enter a valid email address.": "Введите корректный email.",
+  "Invalid email or password.": "Неверный email или пароль.",
+  "Name": "Имя",
+  "Name (optional)": "Имя (необязательно)",
+  "No account?": "Нет аккаунта?",
+  "Password": "Пароль",
+  "Password (at least 8 characters)": "Пароль (не меньше 8 символов)",
+  "Sign in": "Войти",
+  "Sign in was cancelled. Try again.": "Вход отменён. Попробуйте снова.",
+  "Sign out": "Выйти",
+  "Sign up": "Регистрация",
+  "The provider rejected the sign in. Try again.": "Провайдер отклонил вход. Попробуйте снова.",
+  "This account is disabled.": "Этот аккаунт отключён.",
+  "This sign in link expired. Try again.": "Ссылка для входа истекла. Попробуйте снова."
+}

@@ -10,6 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.i18n import gettext as _
 from app.modules.auth.models import User
 from app.modules.finance import fx, service
 from app.modules.finance.models import Debt, DebtBalance
@@ -24,9 +25,11 @@ SOURCE_LEGACY = "legacy-import"
 def normalize_creditor(raw: str) -> str:
     name = " ".join(raw.split())
     if not name:
-        raise FinanceError("Enter a creditor or a name for the debt.")
+        raise FinanceError(_("Enter a creditor or a name for the debt."))
     if len(name) > MAX_CREDITOR_LENGTH:
-        raise FinanceError(f"Keep the name under {MAX_CREDITOR_LENGTH} characters.")
+        raise FinanceError(
+            _("Keep the name under {limit} characters.", limit=MAX_CREDITOR_LENGTH)
+        )
     return name
 
 
@@ -140,7 +143,7 @@ def update_debt(
 ) -> None:
     """Change the name and dates. Balances stay as they are; the currency is fixed."""
     if opened_on and closed_on and closed_on < opened_on:
-        raise FinanceError("The closing date cannot be before the opening date.")
+        raise FinanceError(_("The closing date cannot be before the opening date."))
     debt.creditor = normalize_creditor(creditor)
     debt.opened_on = opened_on
     debt.closed_on = closed_on
@@ -170,11 +173,15 @@ def record_payment(
     """Lower the latest balance by `paid`. Not an expense: no Transaction is written."""
     latest = latest_balance(db, user, debt)
     if latest is None:
-        raise FinanceError("Record a balance before a payment.")
+        raise FinanceError(_("Record a balance before a payment."))
     _require_later_than_latest(db, user, debt, as_of)
     if paid > latest.amount:
         raise FinanceError(
-            f"The payment is more than the {latest.amount} {debt.currency} still owed."
+            _(
+                "The payment is more than the {amount} {currency} still owed.",
+                amount=latest.amount,
+                currency=debt.currency,
+            )
         )
     return _add_row(
         db, user, debt, as_of=as_of, amount=latest.amount - paid, payment=paid
@@ -188,7 +195,10 @@ def _require_later_than_latest(
     latest = latest_balance(db, user, debt)
     if latest is not None and as_of <= latest.as_of:
         raise FinanceError(
-            f"Use a date after {latest.as_of:%d.%m.%Y}, the last record."
+            _(
+                "Use a date after {day}, the last record.",
+                day=f"{latest.as_of:%d.%m.%Y}",
+            )
         )
 
 

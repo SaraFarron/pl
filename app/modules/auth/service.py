@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.i18n import gettext as _
 from app.modules.auth.models import OAuthAccount, RefreshToken, User, utcnow
 
 ALGORITHM = "HS256"
@@ -86,13 +87,13 @@ def _commit(db: Session) -> None:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise EmailTakenError("An account with this email already exists.") from None
+        raise EmailTakenError(_("An account with this email already exists.")) from None
 
 
 def sign_up(db: Session, email: str, password: str, name: str | None) -> User:
     email = normalize_email(email)
     if len(email) > 254 or not EMAIL_PATTERN.fullmatch(email):
-        raise AuthError("Enter a valid email address.")
+        raise AuthError(_("Enter a valid email address."))
     if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
         raise AuthError(
             f"Password must be {MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_LENGTH} "
@@ -331,6 +332,6 @@ def link_oauth_identity(db: Session, profile: ProviderProfile) -> User:
             )
         )
     if not user.is_active:
-        raise AuthError("This account is disabled.")
+        raise AuthError(_("This account is disabled."))
     _commit(db)
     return user

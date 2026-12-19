@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
+from app.core.i18n import gettext as _
 from app.core.templates import templates
 from app.modules.auth import service
 from app.modules.auth.deps import (
@@ -120,7 +121,7 @@ def sign_in(
 ) -> Response:
     user = service.authenticate(db, email, password)
     if user is None:
-        context = _page_context("Invalid email or password.", {"email": email})
+        context = _page_context(_("Invalid email or password."), {"email": email})
         return _form_response(
             request, "sign_in", "sign_in_form", context, status_code=401
         )
@@ -247,14 +248,16 @@ async def oauth_callback(
         raise HTTPException(status_code=404)
     cookie = request.cookies.get(OAUTH_STATE_COOKIE)
     if error is not None or code is None or state is None:
-        return _oauth_failed(request, "Sign in was cancelled. Try again.")
+        return _oauth_failed(request, _("Sign in was cancelled. Try again."))
     if not service.oauth_state_matches(cookie, provider, state):
-        return _oauth_failed(request, "This sign in link expired. Try again.")
+        return _oauth_failed(request, _("This sign in link expired. Try again."))
     try:
         profile = await service.fetch_provider_profile(provider, code)
         user = await run_in_threadpool(service.link_oauth_identity, db, profile)
     except OAuthError:
-        return _oauth_failed(request, "The provider rejected the sign in. Try again.")
+        return _oauth_failed(
+            request, _("The provider rejected the sign in. Try again.")
+        )
     except service.AuthError as exc:
         return _oauth_failed(request, str(exc))
     response = RedirectResponse("/account", status_code=303)

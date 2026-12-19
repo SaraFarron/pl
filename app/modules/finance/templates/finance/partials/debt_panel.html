@@ -5,52 +5,52 @@
   <div class="grid gap-6 md:grid-cols-2">
     <form hx-post="/debts/{{ debt.id }}/balances" hx-target="#debt-panel" hx-swap="outerHTML" class="card bg-base-100 shadow">
       <div class="card-body gap-4">
-        <h2 class="card-title">Record a balance</h2>
-        <p class="text-sm opacity-70">What is still owed on a date, for example from a statement. The date must be after the last record.</p>
+        <h2 class="card-title">{{ _("Record a balance") }}</h2>
+        <p class="text-sm opacity-70">{{ _("What is still owed on a date, for example from a statement. The date must be after the last record.") }}</p>
         <label class="fieldset">
-          <span class="label">Owed on</span>
+          <span class="label">{{ _("Owed on") }}</span>
           <input type="date" name="as_of" value="{{ balance.as_of }}" max="{{ today }}" required class="input w-full">
         </label>
         <label class="fieldset">
-          <span class="label">Still owed ({{ debt.currency }})</span>
+          <span class="label">{{ _("Still owed") }} ({{ debt.currency }})</span>
           <input type="text" inputmode="decimal" name="amount" value="{{ balance.amount }}" required class="input w-full">
         </label>
-        <button type="submit" class="btn btn-primary">Record balance</button>
+        <button type="submit" class="btn btn-primary">{{ _("Record balance") }}</button>
       </div>
     </form>
 
     <form hx-post="/debts/{{ debt.id }}/payments" hx-target="#debt-panel" hx-swap="outerHTML" class="card bg-base-100 shadow">
       <div class="card-body gap-4">
-        <h2 class="card-title">Record a payment</h2>
-        <p class="text-sm opacity-70">Lowers the last balance. It is not an expense, so no transaction is added.</p>
+        <h2 class="card-title">{{ _("Record a payment") }}</h2>
+        <p class="text-sm opacity-70">{{ _("Lowers the last balance. It is not an expense, so no transaction is added.") }}</p>
         <label class="fieldset">
-          <span class="label">Paid on</span>
+          <span class="label">{{ _("Paid on") }}</span>
           <input type="date" name="as_of" value="{{ payment.as_of }}" max="{{ today }}" required class="input w-full">
         </label>
         <label class="fieldset">
-          <span class="label">Paid ({{ debt.currency }})</span>
+          <span class="label">{{ _("Paid") }} ({{ debt.currency }})</span>
           <input type="text" inputmode="decimal" name="paid" value="{{ payment.paid }}" required class="input w-full">
         </label>
-        <button type="submit" class="btn btn-primary">Record payment</button>
+        <button type="submit" class="btn btn-primary">{{ _("Record payment") }}</button>
       </div>
     </form>
   </div>
 
   <section class="card bg-base-100 shadow">
     <div class="card-body">
-      <h2 class="card-title">History</h2>
-      <p class="text-sm opacity-70">Each row keeps the amount as entered and its conversion at the rate of that date, so later rate changes do not move it.</p>
+      <h2 class="card-title">{{ _("History") }}</h2>
+      <p class="text-sm opacity-70">{{ _("Each row keeps the amount as entered and its conversion at the rate of that date, so later rate changes do not move it.") }}</p>
       {% if history %}
       <div class="overflow-x-auto">
         <table class="table">
           <thead>
             <tr>
-              <th>Date</th>
-              <th class="text-right">Owed ({{ debt.currency }})</th>
-              <th class="text-right">Payment</th>
-              <th class="text-right">Rate</th>
+              <th>{{ _("Date") }}</th>
+              <th class="text-right">{{ _("Owed") }} ({{ debt.currency }})</th>
+              <th class="text-right">{{ _("Payment") }}</th>
+              <th class="text-right">{{ _("Rate") }}</th>
               <th class="text-right">{{ default_currency }}</th>
-              <th>Source</th>
+              <th>{{ _("Source") }}</th>
             </tr>
           </thead>
           <tbody>
@@ -68,7 +68,7 @@
         </table>
       </div>
       {% else %}
-      <p class="opacity-70">No records yet.</p>
+      <p class="opacity-70">{{ _("No records yet.") }}</p>
       {% endif %}
     </div>
   </section>

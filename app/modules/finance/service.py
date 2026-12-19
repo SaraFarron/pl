@@ -5,6 +5,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.i18n import gettext as _
 from app.modules.auth.models import User
 from app.modules.finance import analytics, fx
 from app.modules.finance.models import Debt, DebtBalance, FinanceSettings, Transaction
@@ -36,14 +37,14 @@ def parse_amount(raw: str, *, allow_zero: bool = False) -> Decimal:
     try:
         amount = Decimal(raw.strip())
     except InvalidOperation:
-        raise FinanceError("Enter an amount, for example 12.50.") from None
-    minimum = "of zero or more" if allow_zero else "greater than zero"
+        raise FinanceError(_("Enter an amount, for example 12.50.")) from None
+    minimum = _("of zero or more") if allow_zero else _("greater than zero")
     if not amount.is_finite() or amount < 0 or (amount == 0 and not allow_zero):
-        raise FinanceError(f"Enter an amount {minimum}.")
+        raise FinanceError(_("Enter an amount {minimum}.", minimum=minimum))
     if amount != amount.quantize(CENT):
-        raise FinanceError("Use at most two decimal places.")
+        raise FinanceError(_("Use at most two decimal places."))
     if amount > MAX_AMOUNT:
-        raise FinanceError("That amount is too large.")
+        raise FinanceError(_("That amount is too large."))
     return amount
 
 
@@ -51,15 +52,15 @@ def parse_day(raw: str) -> date:
     try:
         day = date.fromisoformat(raw)
     except ValueError:
-        raise FinanceError("Enter a valid date.") from None
+        raise FinanceError(_("Enter a valid date.")) from None
     if day > today():
-        raise FinanceError("The date cannot be in the future.")
+        raise FinanceError(_("The date cannot be in the future."))
     return day
 
 
 def validate_currency(currency: str) -> str:
     if currency not in fx.CURRENCIES:
-        raise FinanceError("Choose a currency from the list.")
+        raise FinanceError(_("Choose a currency from the list."))
     return currency
 
 
@@ -128,12 +129,14 @@ def check_entry(
     category: str,
 ) -> NewEntry:
     if kind not in KINDS:
-        raise FinanceError("Choose income or expense.")
+        raise FinanceError(_("Choose income or expense."))
     name = normalize_category(category)
     if not name:
-        raise FinanceError("Enter a category.")
+        raise FinanceError(_("Enter a category."))
     if len(name) > MAX_CATEGORY_LENGTH:
-        raise FinanceError(f"Keep the category under {MAX_CATEGORY_LENGTH} characters.")
+        raise FinanceError(
+            _("Keep the category under {limit} characters.", limit=MAX_CATEGORY_LENGTH)
+        )
     return NewEntry(
         kind=kind,
         amount=amount,
