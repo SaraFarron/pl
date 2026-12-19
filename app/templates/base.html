@@ -26,6 +26,7 @@
   <body hx-boost="true" class="bg-base-200 text-base-content antialiased">
     <header class="mx-auto flex max-w-xl items-center justify-end gap-2 px-4 pt-4">
       {% set next_path = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+      <div id="auth-nav" hx-get="/partials/auth/nav" hx-trigger="load" hx-swap="outerHTML"></div> <!-- module:auth -->
       <div class="join">
         {% for code, name in languages.items() %}
         <a href="/lang/{{ code }}?next={{ next_path|urlencode }}" hx-boost="false" lang="{{ code }}"
@@ -42,7 +43,6 @@
         </svg>
       </button>
     </header>
-    <div id="auth-nav" hx-get="/partials/auth/nav" hx-trigger="load" hx-swap="outerHTML"></div> <!-- module:auth -->
     {% block content %}{% endblock %}
   </body>
 </html>
