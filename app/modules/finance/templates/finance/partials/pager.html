@@ -1,0 +1,16 @@
+{# Previous and next links for a list tab. Each keeps the tab, filters and sort. #}
+{% if pages > 1 %}
+<div class="join self-center">
+  {% if page > 1 %}
+  <a href="{{ base }}?{{ query }}&{{ sort.query() }}&page={{ page - 1 }}" data-prefetch class="join-item btn">{{ _("Previous") }}</a>
+  {% else %}
+  <span class="join-item btn btn-disabled">{{ _("Previous") }}</span>
+  {% endif %}
+  <span class="join-item btn btn-ghost no-animation">{{ _("Page {page} of {pages}", page=page, pages=pages) }}</span>
+  {% if page < pages %}
+  <a href="{{ base }}?{{ query }}&{{ sort.query() }}&page={{ page + 1 }}" data-prefetch class="join-item btn">{{ _("Next") }}</a>
+  {% else %}
+  <span class="join-item btn btn-disabled">{{ _("Next") }}</span>
+  {% endif %}
+</div>
+{% endif %}

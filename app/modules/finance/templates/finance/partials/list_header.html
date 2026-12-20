@@ -1,0 +1,7 @@
+{# The title of a list card, with its match count and total. `one` and `many` are the nouns for the count. #}
+<div class="flex flex-wrap items-baseline justify-between gap-2">
+  <h2 class="card-title">{{ title }}</h2>
+  <p class="tabular-nums opacity-70">
+    {{ count }} {{ ngettext(one, many, count) }} · {{ _("Total: {total} {currency}", total=total|money, currency=default_currency) }}
+  </p>
+</div>

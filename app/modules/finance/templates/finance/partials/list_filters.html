@@ -1,0 +1,42 @@
+{# The filter form of a list tab. `base` is the page path. `chip_name` is the filter that takes names, with its `chip_label`, `chip_placeholder`, `chip_suggest` and `chip_max`. `start_label` and `end_label` name the date range. #}
+<section class="card bg-base-100 shadow">
+  <form method="get" action="{{ base }}" class="card-body grid gap-3 md:grid-cols-6 md:items-end">
+    <input type="hidden" name="tab" value="list">
+    <input type="hidden" name="sort" value="{{ sort.column }}">
+    <input type="hidden" name="dir" value="{{ 'desc' if sort.descending else 'asc' }}">
+    <label class="fieldset">
+      <span class="label">{{ start_label }}</span>
+      <input type="text" name="from" value="{{ filters['from'] }}" placeholder="dd.mm.yyyy" class="input w-full">
+    </label>
+    <label class="fieldset">
+      <span class="label">{{ end_label }}</span>
+      <input type="text" name="to" value="{{ filters['to'] }}" placeholder="dd.mm.yyyy" class="input w-full">
+    </label>
+    <div class="fieldset md:col-span-2" x-data='{ chosen: {{ filters[chip_name]|tojson }} }'>
+      <span class="label">{{ chip_label }}</span>
+      <div class="flex flex-wrap gap-1">
+        <template x-for="name in chosen" :key="name">
+          <span class="badge badge-lg gap-1">
+            <input type="hidden" name="{{ chip_name }}" :value="name">
+            <span x-text="name"></span>
+            <button type="button" class="link no-underline" aria-label="{{ _('Remove') }}"
+                    @click="chosen = chosen.filter((c) => c !== name)">✕</button>
+          </span>
+        </template>
+      </div>
+      {% with uid = 'filter-' ~ chip_name, value = '', suggest_url = chip_suggest, placeholder = chip_placeholder, maxlength = chip_max, required = False, on_pick = "if (!chosen.includes(value)) chosen.push(value);" %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
+    </div>
+    <label class="fieldset">
+      <span class="label">{{ _("Min amount") }}</span>
+      <input type="number" name="min" value="{{ filters.min }}" inputmode="decimal" step="0.01" class="input w-full">
+    </label>
+    <label class="fieldset">
+      <span class="label">{{ _("Max amount") }}</span>
+      <input type="number" name="max" value="{{ filters.max }}" inputmode="decimal" step="0.01" class="input w-full">
+    </label>
+    <div class="flex gap-2 md:col-span-6 md:justify-end">
+      <a href="{{ base }}?tab=list" class="btn btn-ghost">{{ _("Clear") }}</a>
+      <button type="submit" class="btn btn-primary">{{ _("Apply") }}</button>
+    </div>
+  </form>
+</section>

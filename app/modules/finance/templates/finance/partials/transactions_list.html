@@ -1,54 +1,11 @@
-<section class="card bg-base-100 shadow">
-  <form method="get" action="/transactions" class="card-body grid gap-3 md:grid-cols-6 md:items-end">
-    <input type="hidden" name="tab" value="list">
-    <input type="hidden" name="sort" value="{{ sort.column }}">
-    <input type="hidden" name="dir" value="{{ 'desc' if sort.descending else 'asc' }}">
-    <label class="fieldset">
-      <span class="label">{{ _("From") }}</span>
-      <input type="text" name="from" value="{{ filters['from'] }}" placeholder="dd.mm.yyyy" class="input w-full">
-    </label>
-    <label class="fieldset">
-      <span class="label">{{ _("To") }}</span>
-      <input type="text" name="to" value="{{ filters['to'] }}" placeholder="dd.mm.yyyy" class="input w-full">
-    </label>
-    <div class="fieldset md:col-span-2" x-data='{ chosen: {{ filters.category|tojson }} }'>
-      <span class="label">{{ _("Categories") }}</span>
-      <div class="flex flex-wrap gap-1">
-        <template x-for="name in chosen" :key="name">
-          <span class="badge badge-lg gap-1">
-            <input type="hidden" name="category" :value="name">
-            <span x-text="name"></span>
-            <button type="button" class="link no-underline" aria-label="{{ _('Remove') }}"
-                    @click="chosen = chosen.filter((c) => c !== name)">✕</button>
-          </span>
-        </template>
-      </div>
-      {% with uid = 'filter-category', value = '', suggest_url = '/transactions/suggest', placeholder = _('Add a category'), maxlength = 64, required = False, on_pick = "if (!chosen.includes(value)) chosen.push(value);" %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
-    </div>
-    <label class="fieldset">
-      <span class="label">{{ _("Min amount") }}</span>
-      <input type="number" name="min" value="{{ filters.min }}" inputmode="decimal" step="0.01" class="input w-full">
-    </label>
-    <label class="fieldset">
-      <span class="label">{{ _("Max amount") }}</span>
-      <input type="number" name="max" value="{{ filters.max }}" inputmode="decimal" step="0.01" class="input w-full">
-    </label>
-    <div class="flex gap-2 md:col-span-6 md:justify-end">
-      <a href="/transactions?tab=list" class="btn btn-ghost">{{ _("Clear") }}</a>
-      <button type="submit" class="btn btn-primary">{{ _("Apply") }}</button>
-    </div>
-  </form>
-</section>
+{% with chip_name = 'category', chip_label = _("Categories"), chip_placeholder = _("Add a category"), chip_suggest = '/transactions/suggest', chip_max = 64, start_label = _("From"), end_label = _("To") %}
+{% include "finance/partials/list_filters.html" %}
+{% endwith %}
 
 <section class="card bg-base-100 shadow">
   <div class="card-body">
-    <div class="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 class="card-title">{{ _("Transactions") }}</h2>
-      <p class="tabular-nums opacity-70">
-        {{ count }} {{ ngettext("entry", "entries", count) }} · {{ _("Total: {total} {currency}", total=total|money, currency=default_currency) }}
-      </p>
-    </div>
-    {% if transactions %}
+    {% with title = _("Transactions"), one = 'entry', many = 'entries' %}{% include "finance/partials/list_header.html" %}{% endwith %}
+    {% if rows %}
     <div class="overflow-x-auto">
       <table class="table">
         <thead>
@@ -59,26 +16,12 @@
             <th></th>
           </tr>
         </thead>
-        {% for transaction in transactions %}
+        {% for transaction in rows %}
         {% include "finance/partials/transaction_row.html" %}
         {% endfor %}
       </table>
     </div>
-    {% if pages > 1 %}
-    <div class="join self-center">
-      {% if page > 1 %}
-      <a href="/transactions?{{ query }}&{{ sort.query() }}&page={{ page - 1 }}" data-prefetch class="join-item btn">{{ _("Previous") }}</a>
-      {% else %}
-      <span class="join-item btn btn-disabled">{{ _("Previous") }}</span>
-      {% endif %}
-      <span class="join-item btn btn-ghost no-animation">{{ _("Page {page} of {pages}", page=page, pages=pages) }}</span>
-      {% if page < pages %}
-      <a href="/transactions?{{ query }}&{{ sort.query() }}&page={{ page + 1 }}" data-prefetch class="join-item btn">{{ _("Next") }}</a>
-      {% else %}
-      <span class="join-item btn btn-disabled">{{ _("Next") }}</span>
-      {% endif %}
-    </div>
-    {% endif %}
+    {% include "finance/partials/pager.html" %}
     {% else %}
     <p class="opacity-70">{{ _("No entries match these filters.") if filtered else _("No entries yet.") }}</p>
     {% endif %}

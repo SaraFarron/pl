@@ -1,14 +1,13 @@
 import json
 import math
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
-from urllib.parse import urlencode
 
 from fastapi import (
     APIRouter,
+    Depends,
     File,
     Form,
     HTTPException,
@@ -34,9 +33,9 @@ from app.modules.finance import (
     debts,
     fx,
     service,
-    sorting,
 )
 from app.modules.finance.debts import Plan
+from app.modules.finance.list_query import ListQuery, list_context, list_query
 from app.modules.finance.models import Debt, Transaction
 from app.modules.finance.service import FinanceError, NewEntry
 
@@ -311,27 +310,7 @@ def _transaction_edit(
     )
 
 
-def _filter_day(raw: str) -> date | None:
-    # A filter that does not parse is left off, rather than refusing the page.
-    try:
-        return service.read_day(raw) if raw else None
-    except ValueError:
-        return None
-
-
-def _filter_amount(raw: str) -> Decimal | None:
-    try:
-        return service.parse_amount(raw, allow_zero=True) if raw else None
-    except FinanceError:
-        return None
-
-
-def _list_query(raw: Mapping[str, str | Sequence[str]]) -> str:
-    """The list tab and the filters that are set, for the sort and page links."""
-    return urlencode(
-        {"tab": "list", **{key: value for key, value in raw.items() if value}},
-        doseq=True,
-    )
+TRANSACTION_LIST = list_query("category", service.normalize_category)
 
 
 @router.get("/transactions", response_class=HTMLResponse, response_model=None)
@@ -339,50 +318,28 @@ def transactions_page(
     request: Request,
     db: DbSession,
     user: CurrentUser,
-    tab: Annotated[str, Query()] = "add",
-    page: Annotated[int, Query(ge=1)] = 1,
-    start: Annotated[str, Query(alias="from")] = "",
-    end: Annotated[str, Query(alias="to")] = "",
-    category: Annotated[list[str] | None, Query()] = None,
-    low: Annotated[str, Query(alias="min")] = "",
-    high: Annotated[str, Query(alias="max")] = "",
-    sort: Annotated[str, Query()] = "",
-    direction: Annotated[str, Query(alias="dir")] = "",
+    params: Annotated[ListQuery, Depends(TRANSACTION_LIST)],
 ) -> Response:
     if user is None:
         return RedirectResponse("/sign-in", status_code=303)
-    if tab != "list":
+    if params.tab != "list":
         return _add_tab(request, db, user)
-    names = [service.normalize_category(name) for name in category or []]
-    chosen = [name for name in names if name]
+    order = params.order(service.TRANSACTION_COLUMNS, service.TRANSACTION_SORT)
     found = service.TransactionFilter(
-        start=_filter_day(start),
-        end=_filter_day(end),
-        categories=tuple(chosen),
-        low=_filter_amount(low),
-        high=_filter_amount(high),
+        start=params.start,
+        end=params.end,
+        categories=tuple(params.names),
+        low=params.low,
+        high=params.high,
     )
-    order = sorting.parse_sort(
-        sort, direction, service.TRANSACTION_COLUMNS, service.TRANSACTION_SORT
-    )
-    result = service.transactions_page(db, user, page, found, order)
-    raw = {"from": start, "to": end, "category": chosen, "min": low, "max": high}
+    result = service.transactions_page(db, user, params.page, found, order)
     return templates.TemplateResponse(
         request,
         "finance/transactions.html",
         {
             "tab": "list",
-            "transactions": result.rows,
-            "page": result.page,
-            "pages": result.pages,
-            "count": result.count,
-            "total": result.total,
             "default_currency": service.get_default_currency(db, user),
-            "filters": raw,
-            "filtered": any(raw.values()),
-            "sort": order,
-            # The tab and filters without the sort or page, to carry into the links.
-            "query": _list_query(raw),
+            **list_context(params, order, result),
         },
     )
 
@@ -689,36 +646,29 @@ def _debt_context(
     return {**context, **overrides}
 
 
+DEBT_LIST = list_query("creditor")
+
+
 @router.get("/debts", response_class=HTMLResponse, response_model=None)
 def debts_page(
     request: Request,
     db: DbSession,
     user: CurrentUser,
-    tab: Annotated[str, Query()] = "add",
-    page: Annotated[int, Query(ge=1)] = 1,
-    start: Annotated[str, Query(alias="from")] = "",
-    end: Annotated[str, Query(alias="to")] = "",
-    creditor: Annotated[list[str] | None, Query()] = None,
-    low: Annotated[str, Query(alias="min")] = "",
-    high: Annotated[str, Query(alias="max")] = "",
-    sort: Annotated[str, Query()] = "",
-    direction: Annotated[str, Query(alias="dir")] = "",
+    params: Annotated[ListQuery, Depends(DEBT_LIST)],
 ) -> Response:
     if user is None:
         return RedirectResponse("/sign-in", status_code=303)
-    if tab != "list":
+    if params.tab != "list":
         return _add_debt_page(request, db, user)
-    chosen = [name.strip() for name in creditor or [] if name.strip()]
+    order = params.order(debts.SORT_COLUMNS, debts.DEFAULT_SORT)
     found = debts.DebtFilter(
-        start=_filter_day(start),
-        end=_filter_day(end),
-        creditors=tuple(chosen),
-        low=_filter_amount(low),
-        high=_filter_amount(high),
+        start=params.start,
+        end=params.end,
+        creditors=tuple(params.names),
+        low=params.low,
+        high=params.high,
     )
-    order = sorting.parse_sort(sort, direction, debts.SORT_COLUMNS, debts.DEFAULT_SORT)
-    result = debts.debts_page(db, user, page, found, order)
-    raw = {"from": start, "to": end, "creditor": chosen, "min": low, "max": high}
+    result = debts.debts_page(db, user, params.page, found, order)
     return templates.TemplateResponse(
         request,
         "finance/debts.html",
@@ -726,15 +676,7 @@ def debts_page(
             "tab": "list",
             "default_currency": service.get_default_currency(db, user),
             "owed": debts.owed_now(db, user),
-            "rows": result.rows,
-            "page": result.page,
-            "pages": result.pages,
-            "count": result.count,
-            "total": result.total,
-            "filters": raw,
-            "filtered": any(raw.values()),
-            "sort": order,
-            "query": _list_query(raw),
+            **list_context(params, order, result),
         },
     )
 

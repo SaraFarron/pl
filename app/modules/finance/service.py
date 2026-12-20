@@ -1,15 +1,16 @@
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.core.i18n import gettext as _
 from app.modules.auth.models import User
-from app.modules.finance import analytics, fx
+from app.modules.finance import analytics, fx, listing
+from app.modules.finance.listing import Page
 from app.modules.finance.models import Debt, DebtBalance, FinanceSettings, Transaction
 from app.modules.finance.sorting import Sort
 
@@ -19,8 +20,7 @@ MAX_CATEGORY_LENGTH = 64
 MAX_AMOUNT = Decimal("999999999999.99")
 SUGGESTION_LIMIT = 8
 RECENT_LIMIT = 10
-TRANSACTIONS_PAGE_SIZE = 50
-TRANSACTION_COLUMNS = {
+TRANSACTION_COLUMNS: dict[str, Any] = {
     "date": Transaction.occurred_on,
     "category": Transaction.category,
     "amount": Transaction.amount,
@@ -328,17 +328,6 @@ class TransactionFilter:
     high: Decimal | None = None
 
 
-@dataclass(frozen=True)
-class TransactionsPage:
-    rows: list[Transaction]
-    # The page shown: the last one if the requested page is past the end.
-    page: int
-    pages: int
-    # Every transaction that matches the filter, not only this page.
-    count: int
-    total: Decimal
-
-
 def _matching(user: User, found: TransactionFilter) -> list[ColumnElement[bool]]:
     clauses: list[ColumnElement[bool]] = [Transaction.user_id == user.id]
     if found.start is not None:
@@ -357,35 +346,29 @@ def _matching(user: User, found: TransactionFilter) -> list[ColumnElement[bool]]
 
 def transactions_page(
     db: Session, user: User, page: int, found: TransactionFilter, order: Sort
-) -> TransactionsPage:
+) -> Page[Transaction]:
     """One page of the user's matching transactions in `order`, and their total.
 
     Ties keep the newest first, so pages do not shuffle between requests.
     """
     clauses = _matching(user, found)
-    column = TRANSACTION_COLUMNS[order.column]
-    ordering = column.desc() if order.descending else column.asc()
     count, total = db.execute(
         select(
             func.count(Transaction.id), func.coalesce(func.sum(Transaction.amount), 0)
         ).where(*clauses)
     ).one()
-    pages = max(1, math.ceil(count / TRANSACTIONS_PAGE_SIZE))
-    page = min(page, pages)
-    query = (
+    page, pages = listing.bounds(count, page)
+    rows = db.scalars(
         select(Transaction)
         .where(*clauses)
-        .order_by(ordering, Transaction.id.desc())
-        .offset((page - 1) * TRANSACTIONS_PAGE_SIZE)
-        .limit(TRANSACTIONS_PAGE_SIZE)
+        .order_by(
+            listing.ordering(TRANSACTION_COLUMNS[order.column], order),
+            Transaction.id.desc(),
+        )
+        .offset(listing.offset(page))
+        .limit(listing.PAGE_SIZE)
     )
-    return TransactionsPage(
-        rows=list(db.scalars(query)),
-        page=page,
-        pages=pages,
-        count=count,
-        total=total,
-    )
+    return Page(rows=list(rows), page=page, pages=pages, count=count, total=total)
 
 
 def update_transaction(

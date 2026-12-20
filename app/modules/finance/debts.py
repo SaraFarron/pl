@@ -4,7 +4,6 @@ A debt is not income or expense. Nothing here writes a Transaction, so the dashb
 categories and charts do not change when debts do.
 """
 
-import math
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -17,7 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.core.i18n import gettext as _
 from app.modules.auth.models import User
-from app.modules.finance import analytics, fx, service
+from app.modules.finance import analytics, fx, listing, service
+from app.modules.finance.listing import Page
 from app.modules.finance.models import Debt, DebtBalance
 from app.modules.finance.service import FinanceError
 from app.modules.finance.sorting import Sort
@@ -86,7 +86,6 @@ def price(
     return rate, (amount * rate).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-DEBTS_PAGE_SIZE = 50
 # The SQL value each sort column orders by. Creditors sort without case.
 SORT_COLUMNS: dict[str, Any] = {
     "creditor": func.lower(Debt.creditor),
@@ -111,18 +110,6 @@ class DebtFilter:
     creditors: tuple[str, ...] = ()
     low: Decimal | None = None
     high: Decimal | None = None
-
-
-@dataclass(frozen=True)
-class DebtsPage:
-    # Each debt with its latest balance, if it has one.
-    rows: list[tuple[Debt, DebtBalance | None]]
-    # The page shown: the last one if the requested page is past the end.
-    page: int
-    pages: int
-    # Every debt that matches the filter, not only this page.
-    count: int
-    total: Decimal
 
 
 def _creditor_key(raw: str) -> str:
@@ -170,7 +157,7 @@ def _matching(user: User, found: DebtFilter) -> list[ColumnElement[bool]]:
 
 def debts_page(
     db: Session, user: User, page: int, found: DebtFilter, order: Sort
-) -> DebtsPage:
+) -> Page[tuple[Debt, DebtBalance | None]]:
     """One page of the user's matching debts in `order`, and the total they owe.
 
     Debts with no value for the sort column come last in either direction.
@@ -185,20 +172,17 @@ def debts_page(
         .outerjoin(DebtBalance, _latest_on(user))
         .where(*clauses)
     ).one()
-    pages = max(1, math.ceil(count / DEBTS_PAGE_SIZE))
-    page = min(page, pages)
-    column = SORT_COLUMNS[order.column]
-    ordering = (column.desc() if order.descending else column.asc()).nulls_last()
+    page, pages = listing.bounds(count, page)
     rows = db.execute(
         select(Debt, DebtBalance)
         .select_from(Debt)
         .outerjoin(DebtBalance, _latest_on(user))
         .where(*clauses)
-        .order_by(ordering, Debt.id.desc())
-        .offset((page - 1) * DEBTS_PAGE_SIZE)
-        .limit(DEBTS_PAGE_SIZE)
+        .order_by(listing.ordering(SORT_COLUMNS[order.column], order), Debt.id.desc())
+        .offset(listing.offset(page))
+        .limit(listing.PAGE_SIZE)
     ).all()
-    return DebtsPage(
+    return Page(
         rows=[(debt, balance) for debt, balance in rows],
         page=page,
         pages=pages,
