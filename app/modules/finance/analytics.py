@@ -19,6 +19,13 @@ class Entry(NamedTuple):
     amount: Decimal  # in the default currency
 
 
+class DebtPoint(NamedTuple):
+    day: date
+    debt_id: int
+    amount: Decimal  # the balance, in the default currency
+    closed_on: date | None
+
+
 def month_of(day: date) -> date:
     return day.replace(day=1)
 
@@ -32,6 +39,34 @@ def month_range(first: date, last: date) -> list[date]:
     """The first day of every month from `first` to `last`, both inclusive."""
     count = (last.year - first.year) * 12 + last.month - first.month + 1
     return [add_months(first, step) for step in range(max(count, 0))]
+
+
+def debt_by_month(points: Sequence[DebtPoint], months: Sequence[date]) -> list[Decimal]:
+    """What was still owed at the end of each month: every open debt's latest balance.
+
+    A debt counts until its closing date, so a debt closed in a month is left out from
+    that month on. `points` must hold all of the user's balances, not only the months.
+    """
+    ordered = sorted(points, key=lambda point: point.day)
+    latest: dict[int, DebtPoint] = {}
+    totals: list[Decimal] = []
+    seen = 0
+    for month in months:
+        end = add_months(month, 1)
+        while seen < len(ordered) and ordered[seen].day < end:
+            latest[ordered[seen].debt_id] = ordered[seen]
+            seen += 1
+        totals.append(
+            sum(
+                (
+                    point.amount
+                    for point in latest.values()
+                    if point.closed_on is None or point.closed_on >= end
+                ),
+                Decimal(0),
+            )
+        )
+    return totals
 
 
 def _margin(profit: Decimal, income: Decimal) -> Decimal | None:
@@ -49,6 +84,7 @@ class MonthRow:
     expenses: Decimal
     cumulative_profit: Decimal
     yoy_income: Decimal | None  # percent change against the same month last year
+    debt: Decimal  # still owed at the end of the month
 
     @property
     def profit(self) -> Decimal:
@@ -85,19 +121,27 @@ class Dashboard:
         return any(row.income or row.expenses for row in self.months)
 
 
-def build_dashboard(entries: Sequence[Entry], first: date, last: date) -> Dashboard:
+def build_dashboard(
+    entries: Sequence[Entry],
+    first: date,
+    last: date,
+    debt_points: Sequence[DebtPoint] = (),
+) -> Dashboard:
     """Totals for the months from `first` to `last`, both inclusive.
 
     Year-over-year income reads the months before `first`, so `entries` must hold
-    all of the user's entries, not only the ones in the period.
+    all of the user's entries, not only the ones in the period. `debt_points` must
+    hold all of the user's debt balances for the same reason.
     """
     by_month: defaultdict[tuple[date, str], Decimal] = defaultdict(Decimal)
     for entry in entries:
         by_month[month_of(entry.day), entry.kind] += entry.amount
 
+    periods = month_range(first, last)
+    debt = debt_by_month(debt_points, periods)
     months: list[MonthRow] = []
     cumulative = Decimal(0)
-    for month in month_range(first, last):
+    for month, owed in zip(periods, debt, strict=True):
         income = by_month[month, "income"]
         expenses = by_month[month, "expense"]
         cumulative += income - expenses
@@ -109,6 +153,7 @@ def build_dashboard(entries: Sequence[Entry], first: date, last: date) -> Dashbo
                 expenses=expenses,
                 cumulative_profit=cumulative,
                 yoy_income=_change(previous_income, income),
+                debt=owed,
             )
         )
 
@@ -141,6 +186,7 @@ def chart_payload(dashboard: Dashboard, currency: str) -> dict[str, Any]:
         "margin": [_number(row.margin) for row in rows],
         "cumulative": [_number(row.cumulative_profit) for row in rows],
         "yoy": [_number(row.yoy_income) for row in rows],
+        "debt": [_number(row.debt) for row in rows],
         "categories": {
             "labels": [name for name, _ in dashboard.categories],
             "values": [_number(amount) for _, amount in dashboard.categories],

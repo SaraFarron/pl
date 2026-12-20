@@ -100,3 +100,29 @@ def test_chart_payload_uses_null_for_missing_values() -> None:
     assert payload["yoy"] == [None]
     assert payload["expenses"] == [400.0]
     assert payload["categories"] == {"labels": ["food"], "values": [400.0]}
+
+
+def test_debt_by_month_keeps_each_debts_latest_balance_until_it_closes() -> None:
+    points = [
+        analytics.DebtPoint(date(2026, 1, 28), 1, Decimal(100), None),
+        analytics.DebtPoint(date(2026, 2, 28), 1, Decimal(60), date(2026, 3, 5)),
+        analytics.DebtPoint(date(2026, 2, 28), 2, Decimal(40), None),
+        analytics.DebtPoint(date(2026, 3, 28), 2, Decimal(10), None),
+    ]
+    months = [date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1), date(2026, 4, 1)]
+
+    totals = analytics.debt_by_month(points, months)
+
+    assert totals == [Decimal(100), Decimal(100), Decimal(10), Decimal(10)]
+
+
+def test_dashboard_and_chart_carry_the_debt_per_month() -> None:
+    points = [analytics.DebtPoint(date(2026, 1, 9), 1, Decimal(300), None)]
+
+    dashboard = analytics.build_dashboard(
+        [], date(2026, 1, 1), date(2026, 2, 1), points
+    )
+    payload = analytics.chart_payload(dashboard, "RUB")
+
+    assert [row.debt for row in dashboard.months] == [Decimal(300), Decimal(300)]
+    assert payload["debt"] == [300.0, 300.0]

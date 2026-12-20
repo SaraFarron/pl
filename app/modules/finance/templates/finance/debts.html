@@ -53,7 +53,7 @@
   <section id="debts-import" class="card bg-base-100 shadow">
     <div class="card-body gap-4">
       <h2 class="card-title">{{ _("Import CSV") }}</h2>
-      <p class="text-sm opacity-70">{{ _("Columns: as_of (YYYY-MM-DD), creditor, amount, currency. One row per balance. A creditor with a debt in that currency gets the new balances, and any other name starts a new debt. Balances already saved are left out.") }}</p>
+      <p class="text-sm opacity-70">{{ _("Columns: as_of (YYYY-MM-DD), creditor, amount, currency. One row per balance. A creditor with a debt in that currency gets the new balances, and any other name starts a new debt. A creditor missing from a later date in the file was paid off by then. Balances already saved are left out.") }}</p>
       <form x-data="{ over: false }" x-ref="form" hx-post="/debts/import/preview" hx-encoding="multipart/form-data"
             hx-target="#debts-import" hx-swap="innerHTML">
         <label class="flex cursor-pointer flex-col items-center gap-2 rounded-box border-2 border-dashed p-8 text-center"

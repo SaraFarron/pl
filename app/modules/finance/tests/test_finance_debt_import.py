@@ -176,3 +176,42 @@ def test_the_debts_page_has_the_upload(client: TestClient, ana: User) -> None:
 
     assert 'id="debts-import"' in text
     assert 'hx-post="/debts/import/preview"' in text
+
+
+def test_a_creditor_missing_from_a_later_date_gets_a_zero_there() -> None:
+    balances = [
+        debts.Balance(date(2026, 1, 28), "alfa", Decimal(100)),
+        debts.Balance(date(2026, 2, 28), "Tinek", Decimal(50)),
+        debts.Balance(date(2026, 3, 28), "alfa", Decimal(80)),
+    ]
+
+    closings = debts.with_closings(balances)[len(balances) :]
+
+    assert closings == [
+        debts.Balance(date(2026, 2, 28), "alfa", Decimal(0)),
+        debts.Balance(date(2026, 3, 28), "Tinek", Decimal(0)),
+    ]
+
+
+def test_a_debt_missing_from_the_latest_file_is_closed_at_zero(
+    client: TestClient, ana: User, db: Session
+) -> None:
+    sign_in(client, ana)
+
+    save(
+        client,
+        HEADER
+        + "2026-01-28,alfa,100,USD\n2026-01-28,tinek,50,USD\n"
+        + "2026-02-28,tinek,40,USD\n",
+    )
+
+    alfa = db.scalar(select(Debt).where(Debt.creditor == "alfa"))
+    tinek = db.scalar(select(Debt).where(Debt.creditor == "tinek"))
+    assert alfa is not None
+    assert tinek is not None
+    alfa_latest = debts.latest_balance(db, ana, alfa)
+    tinek_latest = debts.latest_balance(db, ana, tinek)
+    assert alfa_latest is not None
+    assert tinek_latest is not None
+    assert alfa_latest.amount == Decimal(0)
+    assert tinek_latest.amount == Decimal(40)

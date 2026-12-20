@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.i18n import gettext as _
 from app.modules.auth.models import User
-from app.modules.finance import fx, service
+from app.modules.finance import analytics, fx, service
 from app.modules.finance.models import Debt, DebtBalance
 from app.modules.finance.service import FinanceError
 
@@ -112,6 +112,21 @@ def owed_now(rows: list[tuple[Debt, DebtBalance | None]]) -> Decimal:
         ),
         Decimal(0),
     )
+
+
+def debt_points(db: Session, user: User) -> list[analytics.DebtPoint]:
+    """Every balance of the user's debts in the default currency, with closing dates."""
+    rows = db.execute(
+        select(
+            DebtBalance.as_of,
+            DebtBalance.debt_id,
+            DebtBalance.amount_default,
+            Debt.closed_on,
+        )
+        .join(Debt, Debt.id == DebtBalance.debt_id)
+        .where(DebtBalance.user_id == user.id)
+    )
+    return [analytics.DebtPoint(*row) for row in rows]
 
 
 def get_debt(db: Session, user: User, debt_id: int) -> Debt | None:
@@ -264,6 +279,30 @@ def _add_row(
     db.commit()
     db.refresh(row)
     return row
+
+
+def with_closings(balances: Sequence[Balance]) -> list[Balance]:
+    """The balances, plus a zero for each creditor missing from a later date.
+
+    A file lists every debt still owed on each of its dates. A creditor absent from a
+    date after its first row was paid off by then. The caller passes one currency.
+    """
+    names: dict[str, str] = {}
+    first: dict[str, date] = {}
+    present: set[tuple[str, date]] = set()
+    for balance in balances:
+        key = balance.creditor.casefold()
+        names.setdefault(key, balance.creditor)
+        first[key] = min(first.get(key, balance.as_of), balance.as_of)
+        present.add((key, balance.as_of))
+    dates = sorted({balance.as_of for balance in balances})
+    closings = [
+        Balance(as_of, names[key], Decimal(0))
+        for as_of in dates
+        for key in names
+        if first[key] < as_of and (key, as_of) not in present
+    ]
+    return [*balances, *closings]
 
 
 def build_plan(db: Session, user: User, currency: str, balances: list[Balance]) -> Plan:

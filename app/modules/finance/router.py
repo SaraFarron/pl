@@ -143,7 +143,7 @@ def dashboard(
     entries = service.list_entries(db, user)
     this_month = analytics.month_of(service.today())
     first, last = _period(start, end, this_month)
-    data = analytics.build_dashboard(entries, first, last)
+    data = analytics.build_dashboard(entries, first, last, debts.debt_points(db, user))
     currency = service.get_default_currency(db, user)
     earliest = analytics.month_of(min((e.day for e in entries), default=this_month))
     chart_json = json.dumps(analytics.chart_payload(data, currency))

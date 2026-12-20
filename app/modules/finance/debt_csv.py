@@ -2,7 +2,8 @@
 
 One row is one balance: the date it was owed, the creditor, what was still owed, and
 the currency. Rows match the user's debts by creditor and currency, as the notebook
-import does. A creditor with no debt in that currency makes a new debt.
+import does. A creditor with no debt in that currency makes a new debt. A creditor
+missing from a later date of the file was paid off by then, so it gets a zero there.
 """
 
 from dataclasses import dataclass
@@ -65,6 +66,9 @@ def plan_rows(
         if row.balance is not None:
             by_currency.setdefault(row.currency, []).append(row.balance)
     return [
-        (currency, debts.build_plan(db, user, currency, balances))
+        (
+            currency,
+            debts.build_plan(db, user, currency, debts.with_closings(balances)),
+        )
         for currency, balances in by_currency.items()
     ]

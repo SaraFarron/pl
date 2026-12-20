@@ -123,7 +123,7 @@
 <script id="finance-chart-data" type="application/json">{{ chart_json|safe }}</script>
 <script>
   (() => {
-    const text = {{ {"income": _("Income"), "expenses": _("Expenses"), "profit": _("Profit"), "cumulative": _("Cumulative profit"), "margin": _("Savings rate"), "yoy": _("Income vs last year")}|tojson }};
+    const text = {{ {"income": _("Income"), "expenses": _("Expenses"), "profit": _("Profit"), "debt": _("Total debt"), "cumulative": _("Cumulative profit"), "margin": _("Savings rate"), "yoy": _("Income vs last year")}|tojson }};
     const draw = () => {
       const p = JSON.parse(document.getElementById("finance-chart-data").textContent);
       const dark = document.documentElement.dataset.theme === "dark";
@@ -161,6 +161,7 @@
             { type: "bar", label: text.income, data: p.income, backgroundColor: palette[0], borderRadius: 4 },
             { type: "bar", label: text.expenses, data: p.expenses, backgroundColor: palette[1], borderRadius: 4 },
             { type: "line", label: text.profit, data: p.profit, borderColor: palette[2], backgroundColor: palette[2], ...point },
+            { type: "line", label: text.debt, data: p.debt, borderColor: palette[7], backgroundColor: palette[7], borderDash: [6, 4], ...point },
           ],
         },
         options: cartesian(p.currency),
