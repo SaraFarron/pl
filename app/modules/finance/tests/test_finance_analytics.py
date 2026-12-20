@@ -65,16 +65,16 @@ def test_year_over_year_reads_months_before_the_period() -> None:
     assert dashboard.months[1].yoy_income == Decimal(50)
 
 
-def test_categories_keep_top_six_and_fold_the_rest_into_other() -> None:
+def test_categories_keep_top_ten_and_fold_the_rest_into_other() -> None:
     entries = [
         entry(date(2026, 1, day), "expense", f"cat{day}", str(day * 10))
-        for day in range(1, 9)
+        for day in range(1, 13)
     ]
 
     dashboard = analytics.build_dashboard(entries, date(2026, 1, 1), date(2026, 1, 1))
 
     names = [name for name, _ in dashboard.categories]
-    assert names == ["cat8", "cat7", "cat6", "cat5", "cat4", "cat3", analytics.OTHER]
+    assert names == [f"cat{day}" for day in range(12, 2, -1)] + [analytics.OTHER]
     assert dashboard.categories[-1][1] == Decimal(30)
 
 

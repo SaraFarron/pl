@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 
 from app.core.i18n import format_month
 
-TOP_CATEGORIES = 6
+TOP_CATEGORIES = 10
 OTHER = "Other"
 NO_DATA = "nodata"  # a category that is left out of the category chart
 
