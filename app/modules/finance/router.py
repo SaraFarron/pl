@@ -1,5 +1,6 @@
 import json
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -26,7 +27,15 @@ from app.core.i18n import gettext as _
 from app.core.templates import templates
 from app.modules.auth.deps import CurrentUser, DbSession, RequiredUser
 from app.modules.auth.models import User
-from app.modules.finance import analytics, csv_import, debt_csv, debts, fx, service
+from app.modules.finance import (
+    analytics,
+    csv_import,
+    debt_csv,
+    debts,
+    fx,
+    service,
+    sorting,
+)
 from app.modules.finance.debts import Plan
 from app.modules.finance.models import Debt, Transaction
 from app.modules.finance.service import FinanceError, NewEntry
@@ -162,10 +171,13 @@ def dashboard(
     )
 
 
-@router.get("/add", response_class=HTMLResponse, response_model=None)
-def add_page(request: Request, db: DbSession, user: CurrentUser) -> Response:
-    if user is None:
-        return RedirectResponse("/sign-in", status_code=303)
+@router.get("/add", response_model=None)
+def add_redirect() -> RedirectResponse:
+    # The add form is the first tab of the transactions page now.
+    return RedirectResponse("/transactions", status_code=303)
+
+
+def _add_tab(request: Request, db: Session, user: User) -> Response:
     context = _base_context(db, user)
     day = service.today()
     forms = {
@@ -173,7 +185,9 @@ def add_page(request: Request, db: DbSession, user: CurrentUser) -> Response:
         for kind in service.KINDS
     }
     return templates.TemplateResponse(
-        request, "finance/add.html", {**context, "forms": forms}
+        request,
+        "finance/transactions.html",
+        {**context, "tab": "add", "forms": forms},
     )
 
 
@@ -312,20 +326,33 @@ def _filter_amount(raw: str) -> Decimal | None:
         return None
 
 
+def _list_query(raw: Mapping[str, str | Sequence[str]]) -> str:
+    """The list tab and the filters that are set, for the sort and page links."""
+    return urlencode(
+        {"tab": "list", **{key: value for key, value in raw.items() if value}},
+        doseq=True,
+    )
+
+
 @router.get("/transactions", response_class=HTMLResponse, response_model=None)
-def transactions_list(
+def transactions_page(
     request: Request,
     db: DbSession,
     user: CurrentUser,
+    tab: Annotated[str, Query()] = "add",
     page: Annotated[int, Query(ge=1)] = 1,
     start: Annotated[str, Query(alias="from")] = "",
     end: Annotated[str, Query(alias="to")] = "",
     category: Annotated[list[str] | None, Query()] = None,
     low: Annotated[str, Query(alias="min")] = "",
     high: Annotated[str, Query(alias="max")] = "",
+    sort: Annotated[str, Query()] = "",
+    direction: Annotated[str, Query(alias="dir")] = "",
 ) -> Response:
     if user is None:
         return RedirectResponse("/sign-in", status_code=303)
+    if tab != "list":
+        return _add_tab(request, db, user)
     names = [service.normalize_category(name) for name in category or []]
     chosen = [name for name in names if name]
     found = service.TransactionFilter(
@@ -335,12 +362,16 @@ def transactions_list(
         low=_filter_amount(low),
         high=_filter_amount(high),
     )
-    result = service.transactions_page(db, user, page, found)
+    order = sorting.parse_sort(
+        sort, direction, service.TRANSACTION_COLUMNS, service.TRANSACTION_SORT
+    )
+    result = service.transactions_page(db, user, page, found, order)
     raw = {"from": start, "to": end, "category": chosen, "min": low, "max": high}
     return templates.TemplateResponse(
         request,
         "finance/transactions.html",
         {
+            "tab": "list",
             "transactions": result.rows,
             "page": result.page,
             "pages": result.pages,
@@ -348,10 +379,10 @@ def transactions_list(
             "total": result.total,
             "default_currency": service.get_default_currency(db, user),
             "filters": raw,
-            # The filters without the page, to carry into the page links.
-            "query": urlencode(
-                {key: value for key, value in raw.items() if value}, doseq=True
-            ),
+            "filtered": any(raw.values()),
+            "sort": order,
+            # The tab and filters without the sort or page, to carry into the links.
+            "query": _list_query(raw),
         },
     )
 
@@ -607,7 +638,7 @@ def _owned_debt(db: Session, user: User, debt_id: int) -> Debt:
     return debt
 
 
-def _debts_page(
+def _add_debt_page(
     request: Request,
     db: Session,
     user: User,
@@ -617,7 +648,6 @@ def _debts_page(
 ) -> Response:
     default = service.get_default_currency(db, user)
     today = service.format_day(service.today())
-    rows = debts.list_debts(db, user)
     blank = {
         "creditor": "",
         "currency": default,
@@ -629,10 +659,9 @@ def _debts_page(
         request,
         "finance/debts.html",
         {
+            "tab": "add",
             "default_currency": default,
             "currencies": fx.CURRENCIES,
-            "rows": rows,
-            "owed": debts.owed_now(rows),
             "form": form or blank,
             "error": error,
         },
@@ -661,10 +690,53 @@ def _debt_context(
 
 
 @router.get("/debts", response_class=HTMLResponse, response_model=None)
-def debts_page(request: Request, db: DbSession, user: CurrentUser) -> Response:
+def debts_page(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    tab: Annotated[str, Query()] = "add",
+    page: Annotated[int, Query(ge=1)] = 1,
+    start: Annotated[str, Query(alias="from")] = "",
+    end: Annotated[str, Query(alias="to")] = "",
+    creditor: Annotated[list[str] | None, Query()] = None,
+    low: Annotated[str, Query(alias="min")] = "",
+    high: Annotated[str, Query(alias="max")] = "",
+    sort: Annotated[str, Query()] = "",
+    direction: Annotated[str, Query(alias="dir")] = "",
+) -> Response:
     if user is None:
         return RedirectResponse("/sign-in", status_code=303)
-    return _debts_page(request, db, user)
+    if tab != "list":
+        return _add_debt_page(request, db, user)
+    chosen = [name.strip() for name in creditor or [] if name.strip()]
+    found = debts.DebtFilter(
+        start=_filter_day(start),
+        end=_filter_day(end),
+        creditors=tuple(chosen),
+        low=_filter_amount(low),
+        high=_filter_amount(high),
+    )
+    order = sorting.parse_sort(sort, direction, debts.SORT_COLUMNS, debts.DEFAULT_SORT)
+    result = debts.debts_page(db, user, page, found, order)
+    raw = {"from": start, "to": end, "creditor": chosen, "min": low, "max": high}
+    return templates.TemplateResponse(
+        request,
+        "finance/debts.html",
+        {
+            "tab": "list",
+            "default_currency": service.get_default_currency(db, user),
+            "owed": debts.owed_now(db, user),
+            "rows": result.rows,
+            "page": result.page,
+            "pages": result.pages,
+            "count": result.count,
+            "total": result.total,
+            "filters": raw,
+            "filtered": any(raw.values()),
+            "sort": order,
+            "query": _list_query(raw),
+        },
+    )
 
 
 @router.post("/debts", response_class=HTMLResponse, response_model=None)
@@ -698,7 +770,7 @@ def create_debt(
             amount=service.parse_amount(amount, allow_zero=True),
         )
     except FinanceError as exc:
-        return _debts_page(request, db, user, form=form, error=str(exc))
+        return _add_debt_page(request, db, user, form=form, error=str(exc))
     return RedirectResponse(f"/debts/{debt.id}", status_code=303)
 
 
@@ -812,7 +884,83 @@ def save_debt_import(
         debts.apply_plans(db, user, plans, debts.SOURCE_CSV)
     except FinanceError as exc:
         return _debt_import_preview(request, rows, plans, error=str(exc))
-    return Response(status_code=200, headers={"HX-Redirect": "/debts"})
+    # The list tab shows the new balances.
+    return Response(status_code=200, headers={"HX-Redirect": "/debts?tab=list"})
+
+
+def _debt_row(request: Request, db: Session, user: User, debt: Debt) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "finance/partials/debt_row.html",
+        {"debt": debt, "latest": debts.latest_balance(db, user, debt)},
+    )
+
+
+def _debt_edit(
+    request: Request,
+    debt: Debt,
+    values: dict[str, str],
+    error: str | None = None,
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "finance/partials/debt_edit.html",
+        {"debt": debt, "values": values, "error": error},
+    )
+
+
+@router.get("/debts/{debt_id}/row", response_class=HTMLResponse, response_model=None)
+def debt_row(
+    debt_id: int, request: Request, db: DbSession, user: CurrentUser
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    return _debt_row(request, db, user, _owned_debt(db, user, debt_id))
+
+
+@router.get(
+    "/debts/{debt_id}/row/edit", response_class=HTMLResponse, response_model=None
+)
+def debt_edit_form(
+    debt_id: int, request: Request, db: DbSession, user: CurrentUser
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    debt = _owned_debt(db, user, debt_id)
+    values = {
+        "creditor": debt.creditor,
+        "opened_on": _iso(debt.opened_on),
+        "closed_on": _iso(debt.closed_on),
+    }
+    return _debt_edit(request, debt, values)
+
+
+@router.post("/debts/{debt_id}/row", response_class=HTMLResponse, response_model=None)
+def save_debt_row(
+    debt_id: int,
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    creditor: Annotated[str, Form()] = "",
+    opened_on: Annotated[str, Form()] = "",
+    closed_on: Annotated[str, Form()] = "",
+) -> Response:
+    if user is None:
+        return _sign_in_required(request)
+    debt = _owned_debt(db, user, debt_id)
+    values = {"creditor": creditor, "opened_on": opened_on, "closed_on": closed_on}
+    try:
+        debts.update_debt(
+            db,
+            user,
+            debt,
+            creditor=creditor,
+            opened_on=_optional_day(opened_on),
+            closed_on=_optional_day(closed_on),
+        )
+    except FinanceError as exc:
+        return _debt_edit(request, debt, values, str(exc))
+    return _debt_row(request, db, user, debt)
 
 
 @router.get("/debts/{debt_id}", response_class=HTMLResponse, response_model=None)
@@ -930,4 +1078,5 @@ def delete_debt(
     if user is None:
         return _sign_in_required(request)
     debts.delete_debt(db, user, _owned_debt(db, user, debt_id))
-    return Response(status_code=200, headers={"HX-Redirect": "/debts"})
+    # An empty swap removes the row from the list. The debt page navigates itself.
+    return HTMLResponse("")

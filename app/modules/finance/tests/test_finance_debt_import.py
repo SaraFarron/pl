@@ -100,7 +100,7 @@ def test_saving_creates_the_debts_and_balances_once(
     response = save(client, content)
 
     assert response.status_code == 200
-    assert response.headers["HX-Redirect"] == "/debts"
+    assert response.headers["HX-Redirect"] == "/debts?tab=list"
     created = db.scalars(select(Debt).order_by(Debt.creditor)).all()
     assert [(debt.creditor, debt.currency) for debt in created] == [
         ("alfa", "USD"),
@@ -129,7 +129,7 @@ def test_a_later_file_adds_only_the_balances_that_are_new(
         client, HEADER + "2024-01-28,alfa,100,USD\n2024-02-28,alfa,80,USD\n"
     )
 
-    assert response.headers["HX-Redirect"] == "/debts"
+    assert response.headers["HX-Redirect"] == "/debts?tab=list"
     assert count(db, DebtBalance) == 2
 
 

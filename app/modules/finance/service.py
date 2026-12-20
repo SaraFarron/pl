@@ -11,6 +11,7 @@ from app.core.i18n import gettext as _
 from app.modules.auth.models import User
 from app.modules.finance import analytics, fx
 from app.modules.finance.models import Debt, DebtBalance, FinanceSettings, Transaction
+from app.modules.finance.sorting import Sort
 
 DEFAULT_CURRENCY = "EUR"
 KINDS = ("income", "expense")
@@ -19,6 +20,12 @@ MAX_AMOUNT = Decimal("999999999999.99")
 SUGGESTION_LIMIT = 8
 RECENT_LIMIT = 10
 TRANSACTIONS_PAGE_SIZE = 50
+TRANSACTION_COLUMNS = {
+    "date": Transaction.occurred_on,
+    "category": Transaction.category,
+    "amount": Transaction.amount,
+}
+TRANSACTION_SORT = Sort("date", descending=True)
 CENT = Decimal("0.01")
 # Rows per INSERT batch. Each batch is flushed; the commit comes once, at the end.
 BATCH_SIZE = 500
@@ -349,10 +356,15 @@ def _matching(user: User, found: TransactionFilter) -> list[ColumnElement[bool]]
 
 
 def transactions_page(
-    db: Session, user: User, page: int, found: TransactionFilter
+    db: Session, user: User, page: int, found: TransactionFilter, order: Sort
 ) -> TransactionsPage:
-    """One page of the user's matching transactions, newest first, and their total."""
+    """One page of the user's matching transactions in `order`, and their total.
+
+    Ties keep the newest first, so pages do not shuffle between requests.
+    """
     clauses = _matching(user, found)
+    column = TRANSACTION_COLUMNS[order.column]
+    ordering = column.desc() if order.descending else column.asc()
     count, total = db.execute(
         select(
             func.count(Transaction.id), func.coalesce(func.sum(Transaction.amount), 0)
@@ -363,7 +375,7 @@ def transactions_page(
     query = (
         select(Transaction)
         .where(*clauses)
-        .order_by(Transaction.occurred_on.desc(), Transaction.id.desc())
+        .order_by(ordering, Transaction.id.desc())
         .offset((page - 1) * TRANSACTIONS_PAGE_SIZE)
         .limit(TRANSACTIONS_PAGE_SIZE)
     )

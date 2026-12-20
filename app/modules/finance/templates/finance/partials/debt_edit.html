@@ -1,0 +1,27 @@
+<tbody id="debt-{{ debt.id }}">
+  <tr>
+    <td colspan="7">
+      <form hx-post="/debts/{{ debt.id }}/row" hx-target="#debt-{{ debt.id }}" hx-swap="outerHTML"
+            class="grid gap-3 py-2 md:grid-cols-4">
+        {% if error %}<div role="alert" class="alert alert-error md:col-span-4">{{ error }}</div>{% endif %}
+        <div class="fieldset md:col-span-2">
+          <span class="label">{{ _("Creditor or name") }}</span>
+          {% with uid = 'debt-' ~ debt.id ~ '-creditor', name = 'creditor', value = values.creditor, suggest_url = '/debts/suggest', placeholder = '', maxlength = 120, required = True %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
+        </div>
+        <label class="fieldset">
+          <span class="label">{{ _("Opened on") }}</span>
+          <input type="text" name="opened_on" value="{{ values.opened_on }}" placeholder="dd.mm.yyyy" class="input w-full">
+        </label>
+        <label class="fieldset">
+          <span class="label">{{ _("Closed on") }}</span>
+          <input type="text" name="closed_on" value="{{ values.closed_on }}" placeholder="dd.mm.yyyy" class="input w-full">
+        </label>
+        <div class="flex justify-end gap-2 md:col-span-4">
+          <button type="button" class="btn btn-ghost btn-sm" hx-get="/debts/{{ debt.id }}/row"
+                  hx-target="#debt-{{ debt.id }}" hx-swap="outerHTML">{{ _("Cancel") }}</button>
+          <button type="submit" class="btn btn-primary btn-sm">{{ _("Save") }}</button>
+        </div>
+      </form>
+    </td>
+  </tr>
+</tbody>

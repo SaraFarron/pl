@@ -1,0 +1,52 @@
+<section class="card bg-base-100 shadow">
+  <form method="post" action="/debts" class="card-body gap-4">
+    <h2 class="card-title">{{ _("Add a debt") }}</h2>
+    <p class="text-sm opacity-70">{{ _("Records what you owe on a date. A debt is not an income or an expense, so the dashboard and categories do not change.") }}</p>
+    {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+    <div class="grid gap-4 md:grid-cols-2">
+      <div class="fieldset">
+        <span class="label">{{ _("Creditor or name") }}</span>
+        {% with uid = 'creditor', name = 'creditor', value = form.creditor, suggest_url = '/debts/suggest', placeholder = '', maxlength = 120, required = True %}{% include "finance/partials/autocomplete.html" %}{% endwith %}
+      </div>
+      <label class="fieldset">
+        <span class="label">{{ _("Currency") }}</span>
+        <select name="currency" class="select w-full">
+          {% for code in currencies %}
+          <option value="{{ code }}" {% if code == form.currency %}selected{% endif %}>{{ code }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="fieldset">
+        <span class="label">{{ _("Amount owed") }}</span>
+        <input type="text" inputmode="decimal" name="amount" value="{{ form.amount }}" required class="input w-full">
+      </label>
+      <label class="fieldset">
+        <span class="label">{{ _("Amount owed on") }}</span>
+        <input type="text" name="as_of" value="{{ form.as_of }}" placeholder="dd.mm.yyyy" required class="input w-full">
+      </label>
+      <label class="fieldset">
+        <span class="label">{{ _("Opened on (optional)") }}</span>
+        <input type="text" name="opened_on" value="{{ form.opened_on }}" placeholder="dd.mm.yyyy" class="input w-full">
+      </label>
+    </div>
+    <button type="submit" class="btn btn-primary">{{ _("Add debt") }}</button>
+  </form>
+</section>
+
+<section id="debts-import" class="card bg-base-100 shadow">
+  <div class="card-body gap-4">
+    <h2 class="card-title">{{ _("Import CSV") }}</h2>
+    <p class="text-sm opacity-70">{{ _("Columns: as_of (YYYY-MM-DD), creditor, amount, currency. One row per balance. A creditor with a debt in that currency gets the new balances, and any other name starts a new debt. A creditor missing from a later date in the file was paid off by then. Balances already saved are left out.") }}</p>
+    <form x-data="{ over: false }" x-ref="form" hx-post="/debts/import/preview" hx-encoding="multipart/form-data"
+          hx-target="#debts-import" hx-swap="innerHTML">
+      <label class="flex cursor-pointer flex-col items-center gap-2 rounded-box border-2 border-dashed p-8 text-center"
+             :class="over ? 'border-primary bg-base-200' : 'border-base-300'"
+             @dragover.prevent="over = true" @dragleave="over = false"
+             @drop.prevent="over = false; $refs.file.files = $event.dataTransfer.files; $refs.form.requestSubmit()">
+        <span>{{ _("Drop a CSV file here, or click to choose one") }}</span>
+        <input x-ref="file" type="file" name="file" accept=".csv,text/csv" class="sr-only"
+               @change="$refs.form.requestSubmit()">
+      </label>
+    </form>
+  </div>
+</section>

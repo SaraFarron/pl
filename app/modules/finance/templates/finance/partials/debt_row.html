@@ -1,0 +1,16 @@
+<tbody id="debt-{{ debt.id }}">
+  <tr>
+    <td><a href="/debts/{{ debt.id }}" class="link">{{ debt.creditor }}</a></td>
+    <td>{{ debt.currency }}</td>
+    <td class="whitespace-nowrap text-right tabular-nums">{{ latest.amount|money if latest else "–" }}</td>
+    <td class="whitespace-nowrap text-right tabular-nums">{{ latest.amount_default|money if latest else "–" }}</td>
+    <td class="whitespace-nowrap">{{ latest.as_of if latest else "–" }}</td>
+    <td>{% if debt.closed_on %}<span class="badge">{{ _("Closed") }} {{ debt.closed_on }}</span>{% else %}<span class="badge badge-warning">{{ _("Open") }}</span>{% endif %}</td>
+    <td class="whitespace-nowrap text-right">
+      <button type="button" hx-get="/debts/{{ debt.id }}/row/edit" hx-target="#debt-{{ debt.id }}" hx-swap="outerHTML"
+              class="btn btn-ghost btn-xs" aria-label="{{ _('Edit {name}', name=debt.creditor) }}">{{ _("Edit") }}</button>
+      <button type="button" hx-delete="/debts/{{ debt.id }}" hx-target="#debt-{{ debt.id }}" hx-swap="outerHTML"
+              hx-confirm="{{ _('Delete this debt and its whole history?') }}" class="btn btn-ghost btn-xs text-error" aria-label="{{ _('Delete {name}', name=debt.creditor) }}">{{ _("Delete") }}</button>
+    </td>
+  </tr>
+</tbody>

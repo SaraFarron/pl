@@ -70,7 +70,7 @@ def test_csv_over_the_row_limit_is_refused() -> None:
 def test_add_page_has_a_drop_area_for_csv_files(client: TestClient, ana: User) -> None:
     sign_in(client, ana)
 
-    html = client.get("/add").text
+    html = client.get("/transactions").text
 
     assert 'hx-post="/transactions/import/preview"' in html
     assert 'type="file"' in html

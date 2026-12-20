@@ -26,7 +26,7 @@ def add_via_form(client: TestClient, **fields: str) -> str:
 
 
 def test_anonymous_pages_redirect_to_sign_in(client: TestClient) -> None:
-    for path in ["/", "/add", "/settings"]:
+    for path in ["/", "/transactions", "/settings"]:
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 303
         assert response.headers["location"] == "/sign-in"
@@ -39,12 +39,12 @@ def test_anonymous_htmx_requests_redirect_with_hx_header(client: TestClient) -> 
     assert response.headers["HX-Redirect"] == "/sign-in"
 
 
-def test_add_page_has_an_income_and_an_expense_form(
+def test_add_tab_has_an_income_and_an_expense_form(
     client: TestClient, ana: User
 ) -> None:
     sign_in(client, ana)
 
-    html = client.get("/add").text
+    html = client.get("/transactions").text
 
     assert 'hx-post="/transactions"' in html
     assert 'id="expense-card"' in html and 'id="income-card"' in html
@@ -71,7 +71,7 @@ def test_entry_date_is_typed_day_first(
 ) -> None:
     sign_in(client, ana)
 
-    html = client.get("/add").text
+    html = client.get("/transactions").text
     body = add_via_form(client, occurred_on="05.01.2026")
 
     assert 'type="text" name="occurred_on"' in html

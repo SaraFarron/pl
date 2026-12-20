@@ -1,0 +1,5 @@
+{# The two tabs of a finance page: Add, then the list. `base` is the page path, `tab` the active tab, `list_label` names the second. #}
+<div role="tablist" class="tabs tabs-box">
+  <a role="tab" href="{{ base }}" data-prefetch class="tab {{ 'tab-active' if tab != 'list' }}" aria-selected="{{ 'true' if tab != 'list' else 'false' }}">{{ _("Add") }}</a>
+  <a role="tab" href="{{ base }}?tab=list" data-prefetch class="tab {{ 'tab-active' if tab == 'list' }}" aria-selected="{{ 'true' if tab == 'list' else 'false' }}">{{ list_label }}</a>
+</div>

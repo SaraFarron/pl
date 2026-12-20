@@ -20,7 +20,7 @@
     </div>
     <div class="flex flex-wrap justify-between gap-2">
       <button type="submit" class="btn btn-primary">{{ _("Save") }}</button>
-      <button type="button" class="btn btn-error btn-outline" hx-delete="/debts/{{ debt.id }}" hx-confirm="{{ _('Delete this debt and its whole history?') }}">{{ _("Delete debt") }}</button>
+      <button type="button" class="btn btn-error btn-outline" hx-delete="/debts/{{ debt.id }}" hx-confirm="{{ _('Delete this debt and its whole history?') }}" hx-on::after-request="if (event.detail.successful) window.location.href = '/debts?tab=list'">{{ _("Delete debt") }}</button>
     </div>
   </form>
 </section>

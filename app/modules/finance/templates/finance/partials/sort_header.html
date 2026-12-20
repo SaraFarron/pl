@@ -1,0 +1,4 @@
+{# A sortable column header. `column` is its sort key, `label` its text, `classes` extra classes. `sort` is the active Sort, `base` the page path and `query` the tab and filters. The active column flips its direction when clicked. #}
+<th class="{{ classes }}" {% if sort.column == column %}aria-sort="{{ 'descending' if sort.descending else 'ascending' }}"{% endif %}>
+  <a href="{{ base }}?{{ query }}&{{ sort.toggled(column).query() }}" class="link no-underline whitespace-nowrap">{{ label }}{% if sort.column == column %} {{ '▼' if sort.descending else '▲' }}{% endif %}</a>
+</th>

@@ -79,7 +79,7 @@ def test_list_shows_only_the_callers_transactions_newest_first(
     make_transaction(db, ben, category="theirs")
     sign_in(client, ana)
 
-    html = client.get("/transactions").text
+    html = client.get("/transactions?tab=list").text
 
     assert 'href="/transactions"' in html
     assert "theirs" not in html
@@ -92,7 +92,7 @@ def test_list_shows_one_amount_in_the_default_currency(
     make_transaction(db, ana, amount=Decimal(100), currency="USD")
     sign_in(client, ana)
 
-    html = client.get("/transactions").text
+    html = client.get("/transactions?tab=list").text
 
     # 100 USD is stored as 90 EUR, and the original currency is not shown.
     assert "-90.00" in html
@@ -105,7 +105,7 @@ def test_each_row_has_edit_and_delete_buttons(
     transaction = make_transaction(db, ana)
     sign_in(client, ana)
 
-    html = client.get("/transactions").text
+    html = client.get("/transactions?tab=list").text
 
     assert f'hx-get="/transactions/{transaction.id}/edit"' in html
     assert f'hx-delete="/transactions/{transaction.id}"' in html
@@ -129,9 +129,9 @@ def test_list_pages_fifty_rows(client: TestClient, db: Session, ana: User) -> No
     )
     sign_in(client, ana)
 
-    first = client.get("/transactions").text
-    last = client.get("/transactions?page=2").text
-    past_the_end = client.get("/transactions?page=9").text
+    first = client.get("/transactions?tab=list").text
+    last = client.get("/transactions?tab=list&page=2").text
+    past_the_end = client.get("/transactions?tab=list&page=9").text
 
     assert len(row_ids(first)) == 50
     assert "Page 1 of 2" in first
@@ -140,7 +140,10 @@ def test_list_pages_fifty_rows(client: TestClient, db: Session, ana: User) -> No
     assert len(row_ids(past_the_end)) == 1
     assert 'src="/static/page-cache.js"' in first
     assert 'href="/settings" data-prefetch' in first
-    assert 'href="/transactions?page=2" data-prefetch' in first
+    assert (
+        'href="/transactions?tab=list&sort=date&amp;dir=desc&page=2" data-prefetch'
+        in first
+    )
 
 
 def test_edit_form_holds_the_saved_values_and_cancel_restores_the_row(
@@ -300,7 +303,7 @@ def test_filter_by_date_range(client: TestClient, db: Session, ana: User) -> Non
     make_transaction(db, ana, category="mar", occurred_on=date(2026, 3, 10))
     sign_in(client, ana)
 
-    html = client.get("/transactions?from=2026-02-01&to=2026-02-28").text
+    html = client.get("/transactions?tab=list&from=2026-02-01&to=2026-02-28").text
 
     assert len(row_ids(html)) == 1
     assert ">feb<" in html and ">jan<" not in html and ">mar<" not in html
@@ -315,7 +318,7 @@ def test_filter_by_categories_matches_any_of_the_chosen_names(
     make_transaction(db, ana, category="travel")
     sign_in(client, ana)
 
-    html = client.get("/transactions?category=SPORTS&category=food").text
+    html = client.get("/transactions?tab=list&category=SPORTS&category=food").text
 
     # Exact names, so "sports gear" is left out. The chosen names come back as chips.
     assert len(row_ids(html)) == 2
@@ -330,7 +333,7 @@ def test_category_chips_are_escaped_in_the_page(
     make_transaction(db, ana, category="a'b")
     sign_in(client, ana)
 
-    html = client.get("/transactions?category=a%27b").text
+    html = client.get("/transactions?tab=list&category=a%27b").text
 
     assert 'chosen: ["a\'b"]' not in html
     assert "\\u0027" in html
@@ -342,7 +345,7 @@ def test_filter_by_amount_range(client: TestClient, db: Session, ana: User) -> N
     make_transaction(db, ana, amount=Decimal(100), category="large")
     sign_in(client, ana)
 
-    html = client.get("/transactions?min=20&max=60").text
+    html = client.get("/transactions?tab=list&min=20&max=60").text
 
     assert ">middle<" in html
     assert ">small<" not in html and ">large<" not in html
@@ -356,7 +359,7 @@ def test_total_and_count_cover_every_match_not_just_the_page(
     make_transaction(db, ana, amount=Decimal(500), category="b")
     sign_in(client, ana)
 
-    html = client.get("/transactions?category=a").text
+    html = client.get("/transactions?tab=list&category=a").text
 
     assert "2 entries" in html
     assert "Total: 30.00 EUR" in html
@@ -366,7 +369,7 @@ def test_no_matches_says_so(client: TestClient, db: Session, ana: User) -> None:
     make_transaction(db, ana, category="food")
     sign_in(client, ana)
 
-    html = client.get("/transactions?category=zzz").text
+    html = client.get("/transactions?tab=list&category=zzz").text
 
     assert "0 entries" in html
     assert "No entries match these filters." in html
@@ -378,7 +381,7 @@ def test_unparseable_filters_are_ignored(
     make_transaction(db, ana, category="food")
     sign_in(client, ana)
 
-    html = client.get("/transactions?min=abc&from=yesterday").text
+    html = client.get("/transactions?tab=list&min=abc&from=yesterday").text
 
     assert len(row_ids(html)) == 1
 
@@ -402,8 +405,93 @@ def test_pagination_keeps_the_filters(
     )
     sign_in(client, ana)
 
-    html = client.get("/transactions?category=item").text
+    html = client.get("/transactions?tab=list&category=item").text
 
-    assert 'href="/transactions?category=item&amp;page=2"' in html
+    assert (
+        'href="/transactions?tab=list&amp;category=item&sort=date&amp;dir=desc&page=2"'
+        in html
+    )
     assert 'autocomplete="off"' in html
     assert 'hx-get="/transactions/suggest"' in html
+
+
+def test_transactions_page_opens_on_the_add_tab(client: TestClient, ana: User) -> None:
+    sign_in(client, ana)
+
+    html = client.get("/transactions").text
+
+    assert 'id="expense-card"' in html and 'id="income-card"' in html
+    assert 'id="import-card"' in html
+    assert "<table" not in html
+    assert 'href="/transactions?tab=list" data-prefetch' in html
+
+
+def test_add_page_moved_to_the_transactions_page(client: TestClient) -> None:
+    response = client.get("/add", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/transactions"
+
+
+def test_list_tab_is_marked_active(client: TestClient, db: Session, ana: User) -> None:
+    make_transaction(db, ana)
+    sign_in(client, ana)
+
+    html = client.get("/transactions?tab=list").text
+
+    assert 'href="/transactions?tab=list" data-prefetch class="tab tab-active"' in html
+    assert "<table" in html
+
+
+def test_list_sorts_by_amount_in_either_direction(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    small = make_transaction(db, ana, amount=Decimal(10))
+    large = make_transaction(db, ana, amount=Decimal(30))
+    middle = make_transaction(db, ana, amount=Decimal(20))
+    sign_in(client, ana)
+
+    ascending = client.get("/transactions?tab=list&sort=amount&dir=asc").text
+    descending = client.get("/transactions?tab=list&sort=amount&dir=desc").text
+
+    assert row_ids(ascending) == [str(small.id), str(middle.id), str(large.id)]
+    assert row_ids(descending) == [str(large.id), str(middle.id), str(small.id)]
+
+
+def test_list_sorts_by_category(client: TestClient, db: Session, ana: User) -> None:
+    bravo = make_transaction(db, ana, category="bravo")
+    alfa = make_transaction(db, ana, category="alfa")
+    charlie = make_transaction(db, ana, category="charlie")
+    sign_in(client, ana)
+
+    ascending = client.get("/transactions?tab=list&sort=category&dir=asc").text
+    descending = client.get("/transactions?tab=list&sort=category&dir=desc").text
+
+    assert row_ids(ascending) == [str(alfa.id), str(bravo.id), str(charlie.id)]
+    assert row_ids(descending) == [str(charlie.id), str(bravo.id), str(alfa.id)]
+
+
+def test_sort_keeps_the_filters_and_pages_from_the_start(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    make_transaction(db, ana, amount=Decimal(10))
+    sign_in(client, ana)
+
+    html = client.get("/transactions?tab=list&min=5&sort=amount&dir=asc").text
+
+    assert 'href="/transactions?tab=list&amp;min=5&sort=amount&amp;dir=desc"' in html
+    assert '<input type="hidden" name="sort" value="amount">' in html
+    assert '<input type="hidden" name="dir" value="asc">' in html
+
+
+def test_unknown_sort_column_falls_back_to_newest_first(
+    client: TestClient, db: Session, ana: User
+) -> None:
+    older = make_transaction(db, ana, occurred_on=date(2026, 1, 1))
+    newer = make_transaction(db, ana, occurred_on=date(2026, 2, 1))
+    sign_in(client, ana)
+
+    html = client.get("/transactions?tab=list&sort=drop_table&dir=asc").text
+
+    assert row_ids(html) == [str(newer.id), str(older.id)]
+    assert 'aria-sort="descending"' in html

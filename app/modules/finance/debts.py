@@ -4,14 +4,15 @@ A debt is not income or expense. Nothing here writes a Transaction, so the dashb
 categories and charts do not change when debts do.
 """
 
+import math
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, Select, and_, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.i18n import gettext as _
@@ -19,6 +20,7 @@ from app.modules.auth.models import User
 from app.modules.finance import analytics, fx, service
 from app.modules.finance.models import Debt, DebtBalance
 from app.modules.finance.service import FinanceError
+from app.modules.finance.sorting import Sort
 
 MAX_CREDITOR_LENGTH = 120
 SUGGESTION_LIMIT = 8
@@ -26,6 +28,7 @@ CENT = Decimal("0.01")
 SOURCE_MANUAL = "manual"
 SOURCE_LEGACY = "legacy-import"
 SOURCE_CSV = "csv-import"
+DEFAULT_SORT = Sort("creditor")
 
 
 class Balance(NamedTuple):
@@ -83,35 +86,139 @@ def price(
     return rate, (amount * rate).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def list_debts(db: Session, user: User) -> list[tuple[Debt, DebtBalance | None]]:
-    """Each of the user's debts with its latest balance, if it has one."""
-    debts = list(
-        db.scalars(
-            select(Debt).where(Debt.user_id == user.id).order_by(Debt.creditor, Debt.id)
+DEBTS_PAGE_SIZE = 50
+# The SQL value each sort column orders by. Creditors sort without case.
+SORT_COLUMNS: dict[str, Any] = {
+    "creditor": func.lower(Debt.creditor),
+    "currency": Debt.currency,
+    "balance": DebtBalance.amount,
+    "default": DebtBalance.amount_default,
+    "as_of": DebtBalance.as_of,
+    "status": Debt.closed_on.is_not(None),
+}
+
+
+@dataclass(frozen=True)
+class DebtFilter:
+    """Which debts the list shows. An empty field does not filter.
+
+    The dates and amounts are those of each debt's latest balance.
+    """
+
+    start: date | None = None
+    end: date | None = None
+    # Any of these creditors. Each is matched without case and spacing.
+    creditors: tuple[str, ...] = ()
+    low: Decimal | None = None
+    high: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class DebtsPage:
+    # Each debt with its latest balance, if it has one.
+    rows: list[tuple[Debt, DebtBalance | None]]
+    # The page shown: the last one if the requested page is past the end.
+    page: int
+    pages: int
+    # Every debt that matches the filter, not only this page.
+    count: int
+    total: Decimal
+
+
+def _creditor_key(raw: str) -> str:
+    return " ".join(raw.split()).lower()
+
+
+def _latest_ids(user: User) -> Select[tuple[int]]:
+    """The id of each debt's latest balance: the last by date, then by id."""
+    ranked = (
+        select(
+            DebtBalance.id.label("balance_id"),
+            func.row_number()
+            .over(
+                partition_by=DebtBalance.debt_id,
+                order_by=(DebtBalance.as_of.desc(), DebtBalance.id.desc()),
+            )
+            .label("rank"),
         )
-    )
-    latest: dict[int, DebtBalance] = {}
-    balances = db.scalars(
-        select(DebtBalance)
         .where(DebtBalance.user_id == user.id)
-        .order_by(DebtBalance.as_of, DebtBalance.id)
+        .subquery()
     )
-    for balance in balances:
-        # Ordered by date, so the last row seen for a debt is its latest.
-        latest[balance.debt_id] = balance
-    return [(debt, latest.get(debt.id)) for debt in debts]
+    return select(ranked.c.balance_id).where(ranked.c.rank == 1)
 
 
-def owed_now(rows: list[tuple[Debt, DebtBalance | None]]) -> Decimal:
-    """Still owed in the default currency: the latest balance of each open debt."""
-    return sum(
-        (
-            balance.amount_default
-            for debt, balance in rows
-            if balance is not None and debt.closed_on is None
-        ),
-        Decimal(0),
+def _latest_on(user: User) -> ColumnElement[bool]:
+    """Joins each debt to its latest balance. A debt with no balance still matches."""
+    return and_(Debt.id == DebtBalance.debt_id, DebtBalance.id.in_(_latest_ids(user)))
+
+
+def _matching(user: User, found: DebtFilter) -> list[ColumnElement[bool]]:
+    clauses: list[ColumnElement[bool]] = [Debt.user_id == user.id]
+    if found.start is not None:
+        clauses.append(DebtBalance.as_of >= found.start)
+    if found.end is not None:
+        clauses.append(DebtBalance.as_of <= found.end)
+    names = {_creditor_key(name) for name in found.creditors} - {""}
+    if names:
+        clauses.append(func.lower(Debt.creditor).in_(sorted(names)))
+    if found.low is not None:
+        clauses.append(DebtBalance.amount_default >= found.low)
+    if found.high is not None:
+        clauses.append(DebtBalance.amount_default <= found.high)
+    return clauses
+
+
+def debts_page(
+    db: Session, user: User, page: int, found: DebtFilter, order: Sort
+) -> DebtsPage:
+    """One page of the user's matching debts in `order`, and the total they owe.
+
+    Debts with no value for the sort column come last in either direction.
+    """
+    clauses = _matching(user, found)
+    count, total = db.execute(
+        select(
+            func.count(Debt.id),
+            func.coalesce(func.sum(DebtBalance.amount_default), 0),
+        )
+        .select_from(Debt)
+        .outerjoin(DebtBalance, _latest_on(user))
+        .where(*clauses)
+    ).one()
+    pages = max(1, math.ceil(count / DEBTS_PAGE_SIZE))
+    page = min(page, pages)
+    column = SORT_COLUMNS[order.column]
+    ordering = (column.desc() if order.descending else column.asc()).nulls_last()
+    rows = db.execute(
+        select(Debt, DebtBalance)
+        .select_from(Debt)
+        .outerjoin(DebtBalance, _latest_on(user))
+        .where(*clauses)
+        .order_by(ordering, Debt.id.desc())
+        .offset((page - 1) * DEBTS_PAGE_SIZE)
+        .limit(DEBTS_PAGE_SIZE)
+    ).all()
+    return DebtsPage(
+        rows=[(debt, balance) for debt, balance in rows],
+        page=page,
+        pages=pages,
+        count=count,
+        total=total,
     )
+
+
+def owed_now(db: Session, user: User) -> Decimal:
+    """Still owed in the default currency: the latest balance of each open debt.
+
+    Not filtered by the list, so it always covers every open debt.
+    """
+    owed = db.scalar(
+        select(func.coalesce(func.sum(DebtBalance.amount_default), 0))
+        .select_from(Debt)
+        .join(DebtBalance, _latest_on(user))
+        .where(Debt.user_id == user.id, Debt.closed_on.is_(None))
+    )
+    return owed or Decimal(0)
 
 
 def debt_points(db: Session, user: User) -> list[analytics.DebtPoint]:

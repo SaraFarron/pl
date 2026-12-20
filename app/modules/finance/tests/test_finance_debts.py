@@ -185,7 +185,8 @@ def test_debts_are_listed_and_fetched_per_user(
     mine = open_debt(db, ana, creditor="mine")
     theirs = open_debt(db, ben, creditor="theirs")
 
-    assert [debt.creditor for debt, _ in debts.list_debts(db, ana)] == ["mine"]
+    listed = debts.debts_page(db, ana, 1, debts.DebtFilter(), debts.DEFAULT_SORT)
+    assert [debt.creditor for debt, _ in listed.rows] == ["mine"]
     assert debts.get_debt(db, ana, theirs.id) is None
     assert debts.latest_balance(db, ana, theirs) is None
     assert debts.get_debt(db, ben, mine.id) is None
@@ -198,7 +199,7 @@ def test_owed_total_counts_open_debts_at_their_latest_balance(
     closed = open_debt(db, ana, creditor="closed", amount="50")
     debts.update_debt(db, ana, closed, creditor="closed", opened_on=None, closed_on=FEB)
 
-    assert debts.owed_now(debts.list_debts(db, ana)) == Decimal("90.00")
+    assert debts.owed_now(db, ana) == Decimal("90.00")
 
 
 def test_closing_a_debt_leaves_its_balances_unchanged(db: Session, ana: User) -> None:
